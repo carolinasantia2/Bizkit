@@ -1474,6 +1474,39 @@ public interface Undoable {   // implemented by OrderService and FloorService
 
 **Flow for `POST /undo`.** The undo controller pops the top entry. If any check in `touchedCheckIds` now has a payment (fully or partly paid), the entry is discarded and the request fails with `CHECK_HAS_PAYMENT`. Otherwise the entry goes to the service that owns its type (order service for the first three types, floor service for the rest), whose `revert` makes the change, saves it and returns the ChangeResult. Each owner writes the undo logic for their own actions; Vigneshwar owns the stack, the dispatch and the paid-check rule.
 
+#### How a service pushes an undo action
+
+**Owner:** Vigneshwar · **Used by:** Carolina (order service), Tolu (floor service)
+
+The app has one `UndoManager` (package `com.bizkit.undo`). After an action **succeeds and is saved**, the service builds one `UndoAction` with the factory for its type and pushes it. Push nothing if the action failed or changed nothing (for example `CHOOSE_CHECK`).
+
+| Action | Service | Factory |
+| --- | --- | --- |
+| Open a check | Order | `UndoAction.openCheck(label, newCheckId)` |
+| Add an item | Order | `UndoAction.addItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionAddedAt))` |
+| Remove an item | Order | `UndoAction.removeItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionRemovedFrom), removedOrderItem)` |
+| Move to another course | Floor | `UndoAction.moveCourse(label, moves)` |
+| Move to another table | Floor | `UndoAction.moveTable(label, moves, createdCheckId or NONE, closedSourceCheckId or NONE)` |
+| Split | Floor | `UndoAction.split(label, moves, newCheckId)` |
+
+Each moved item is one `ItemMove.moved(orderItemId, fromCheckId, fromCourseId, fromPosition, toCheckId, toCourseId, previousMovedFrom)`. **Record `fromPosition` before removing anything**: walk the list, note the positions, then remove from the highest position down (section 5.1).
+
+```java
+// Floor service, at the end of a successful course move
+ItemMove[] moves = new ItemMove[selectedCount];
+// ... fill moves[i] = ItemMove.moved(item.getId(), checkId, oldCourseId, oldPosition,
+//                                     checkId, targetCourseId, item.getMovedFrom());
+undoManager.push(UndoAction.moveCourse("Moved " + selectedCount + " items to " + courseName, moves));
+return changeResult(touchedChecks, undoManager);   // undo state in the response
+```
+
+- The label is the Snackbar text and the Undo button text: `"Moved 2 items to Apps"`, `"Merged 2 items"`, `"Split 1 item"`.
+- Factories throw `IllegalArgumentException` on bad input (missing destination, an item listed twice, a course move that changes check), so mistakes show up in your tests, not during the demo.
+- `touchedCheckIds` is worked out automatically from the moves and the created and closed checks. The undo endpoint uses it for the paid-check rule.
+- `movesInRestoreOrder()` returns the moves in the order to put items back (ascending original position), for your `revert`.
+- `removedItem` is typed `Object` until `common/model/OrderItem` is on main; it will then become `OrderItem`.
+- Reverting is not the manager's job: the undo endpoint (#16) pops the entry and hands it to the service that owns its type.
+
 ### 5.3 MenuTree methods
 
 **Owner:** Carolina · **Used by:** Carolina (menu, order), Vigneshwar (shift report) · **Status:** Agreed by Carolina and Tolu; Vigneshwar to confirm `categoryTotals`
