@@ -1,122 +1,79 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useState } from 'react'
+import TopBar from './components/TopBar.jsx'
+import Snackbar from './components/Snackbar.jsx'
+import EmptyTab from './components/EmptyTab.jsx'
+import { api } from './api/client.js'
 
-function App() {
-  const [count, setCount] = useState(0)
+const TABS = [
+  {
+    id: 'order',
+    label: 'Take Order',
+    description: 'Pick a table, browse the menu and build the order. Built in issue #17.',
+  },
+  {
+    id: 'tables',
+    label: 'Tables',
+    description: 'Move, merge, split and pay checks on the floor. Built in issue #18.',
+  },
+  {
+    id: 'shift',
+    label: 'Close Shift',
+    description: 'Review paid and open checks, carry tabs over and see the report. Built in issue #19.',
+  },
+]
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState(TABS[0].id)
+  const [apiStatus, setApiStatus] = useState('checking')
+  const [apiStatusDetail, setApiStatusDetail] = useState('')
+  const [snackbar, setSnackbar] = useState(null)
+
+  const dismissSnackbar = useCallback(() => setSnackbar(null), [])
+
+  // One request on load proves the frontend can reach the backend through CORS.
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get('/health')
+      .then((health) => {
+        if (cancelled) return
+        setApiStatus('online')
+        setApiStatusDetail(`Database: ${health?.database ?? 'unknown'}`)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        // status 0 means no response at all; anything else means the server answered.
+        setApiStatus(error.status === 0 ? 'offline' : 'degraded')
+        setApiStatusDetail(error.message)
+        setSnackbar({ message: error.message, tone: 'error' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const current = TABS.find((tab) => tab.id === activeTab)
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="app">
+      <TopBar
+        tabs={TABS}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        apiStatus={apiStatus}
+        apiStatusDetail={apiStatusDetail}
+      />
 
-      <div className="ticks"></div>
+      <main className="app-main" role="tabpanel" id={`panel-${current.id}`} aria-labelledby={`tab-${current.id}`}>
+        <EmptyTab title={current.label} description={current.description} />
+      </main>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      <Snackbar
+        message={snackbar?.message}
+        tone={snackbar?.tone}
+        onDismiss={dismissSnackbar}
+        duration={snackbar?.tone === 'error' ? null : 4000}
+      />
+    </div>
   )
 }
-
-export default App
