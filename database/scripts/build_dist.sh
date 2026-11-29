@@ -32,11 +32,11 @@ TABLES=(
   "02_menu/Category.sql"
   "02_menu/MenuItem.sql"
   "02_menu/AddOn.sql"
-  # Tolu (#12): uncomment when the files exist
-  # "03_checks_orders/GuestCheck.sql"
-  # "03_checks_orders/OrderItem.sql"
-  # "03_checks_orders/OrderItemAddOn.sql"
-  # "04_floor_operations/ItemTransfer.sql"
+  # Tolu (#12)
+  "03_checks_orders/GuestCheck.sql"
+  "03_checks_orders/OrderItem.sql"
+  "03_checks_orders/OrderItemAddOn.sql"
+  "04_floor_operations/ItemTransfer.sql"
   # Vigneshwar (#13): uncomment when the files exist
   # "05_payments/Payment.sql"
   # "05_payments/CardPayment.sql"
@@ -54,7 +54,7 @@ OBJECTS=(
 SEEDS=(
   "foundation_data.sql"
   "menu_data.sql"
-  # Tolu (#12):       "checks_orders_data.sql"
+  "checks_orders_data.sql"        # Tolu (#12)
   # Vigneshwar (#13): "payments_data.sql"
 )
 
