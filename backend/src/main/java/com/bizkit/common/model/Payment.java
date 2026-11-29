@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
  */
 public class Payment {
 
-    private final int paymentId;
+    // 0 until the payment is saved. The repository then calls assignId with the real ID.
+    private int paymentId;
     private final int checkId;
     private final int shiftId;
     private final int processedByEmployeeId;
@@ -31,7 +32,10 @@ public class Payment {
     /** For the subclasses, which fix the type. */
     protected Payment(int paymentId, int checkId, int shiftId, int processedByEmployeeId,
                       int amountCents, int tipCents, PaymentType paymentType, LocalDateTime paidAt) {
-        requirePositiveId(paymentId, "paymentId");
+        // 0 means not saved yet, the same as Check and OrderItem. Negative is never valid.
+        if (paymentId < 0) {
+            throw new IllegalArgumentException("paymentId must be 0 (not saved) or positive, was " + paymentId);
+        }
         requirePositiveId(checkId, "checkId");
         requirePositiveId(shiftId, "shiftId");
         requirePositiveId(processedByEmployeeId, "processedByEmployeeId");
@@ -54,6 +58,17 @@ public class Payment {
         this.paidAt = paidAt;
     }
 
+    // Records the ID the database gave this payment on insert. Only allowed once,
+    // so a saved payment can't be pointed at a different row.
+    public void assignId(int newId) {
+        if (paymentId != 0) {
+            throw new IllegalStateException("Payment already has ID " + paymentId);
+        }
+        requirePositiveId(newId, "newId");
+        this.paymentId = newId;
+    }
+
+    // 0 if not saved yet.
     public int getPaymentId() {
         return paymentId;
     }

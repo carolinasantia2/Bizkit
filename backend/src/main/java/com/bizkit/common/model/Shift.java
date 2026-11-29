@@ -16,7 +16,8 @@ public class Shift {
     public static final String OPEN = "OPEN";
     public static final String CLOSED = "CLOSED";
 
-    private final int shiftId;
+    // 0 until the shift is saved. The repository then calls assignId with the real ID.
+    private int shiftId;
     private final String shiftName;
     private final LocalDate businessDate;
     private final LocalDateTime openedAt;
@@ -34,8 +35,9 @@ public class Shift {
      */
     public Shift(int shiftId, String shiftName, LocalDate businessDate, LocalDateTime openedAt,
                  LocalDateTime closedAt, Integer closedByEmployeeId) {
-        if (shiftId <= 0) {
-            throw new IllegalArgumentException("shiftId must be a positive ID, was " + shiftId);
+        // 0 means not saved yet, the same as Check and OrderItem. Negative is never valid.
+        if (shiftId < 0) {
+            throw new IllegalArgumentException("shiftId must be 0 (not saved) or positive, was " + shiftId);
         }
         if (shiftName == null || shiftName.isBlank() || shiftName.length() > 20) {
             throw new IllegalArgumentException("shiftName is required, up to 20 characters.");
@@ -75,6 +77,18 @@ public class Shift {
         this.closedByEmployeeId = employeeId;
     }
 
+    // Records the ID the database gave this shift on insert. Only allowed once,
+    // so a saved shift can't be pointed at a different row.
+    public void assignId(int newId) {
+        if (shiftId != 0) {
+            throw new IllegalStateException("Shift already has ID " + shiftId);
+        }
+        if (newId <= 0) {
+            throw new IllegalArgumentException("newId must be a positive ID, was " + newId);
+        }
+        this.shiftId = newId;
+    }
+
     public boolean isOpen() {
         return closedAt == null;
     }
@@ -84,6 +98,7 @@ public class Shift {
         return isOpen() ? OPEN : CLOSED;
     }
 
+    // 0 if not saved yet.
     public int getShiftId() {
         return shiftId;
     }
