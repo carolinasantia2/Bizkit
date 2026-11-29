@@ -45,8 +45,10 @@ Every error uses the same body:
 | --- | --- |
 | `400 Bad Request` | Missing or invalid input (empty item list, unknown course) |
 | `404 Not Found` | An ID in the path or body doesn't exist |
+| `405 Method Not Allowed` | The path exists, but not for this HTTP method |
 | `409 Conflict` | The request is valid but can't be applied in the current state (paying an already paid check, nothing to undo) |
 | `500 Internal Server Error` | Unexpected failure; message is generic |
+| `503 Service Unavailable` | The backend is running but can't reach the database |
 
 **Error codes** (add new ones here as you create them):
 
@@ -59,6 +61,8 @@ Every error uses the same body:
 | `MENU_ENTRY_NOT_FOUND` | 404 | A menu entry (category, item or add-on) doesn't exist |
 | `EMPLOYEE_NOT_FOUND` | 404 | |
 | `SHIFT_NOT_FOUND` | 404 | |
+| `NOT_FOUND` | 404 | No endpoint at this path |
+| `METHOD_NOT_ALLOWED` | 405 | The path exists, but not for this method |
 | `CHECK_ALREADY_PAID` | 409 | The check is fully paid |
 | `CHECK_HAS_PAYMENT` | 409 | The check has at least one payment (fully or partly paid), so items can't be taken off it. Adding and sending items is still allowed |
 | `CHECK_CLOSED` | 409 | The check was emptied by a move and closed, so it can't be changed |
@@ -68,6 +72,8 @@ Every error uses the same body:
 | `UNDO_NOT_POSSIBLE` | 409 | The last action can no longer be reversed (for example, undoing "Opened Check 2" after items were added). The entry is discarded |
 | `OPEN_CHECKS_REMAIN` | 409 | The shift has open checks and the request didn't ask to carry them over |
 | `SHIFT_ALREADY_CLOSED` | 409 | |
+| `INTERNAL_ERROR` | 500 | Unexpected failure. The message is generic; details are only in the server log |
+| `DATABASE_UNAVAILABLE` | 503 | The backend can't reach the database |
 
 ---
 
@@ -183,6 +189,7 @@ Returned by every endpoint that changes data.
 
 | Method | Path | Owner | Screen | Status |
 | --- | --- | --- | --- | --- |
+| GET | `/health` | Vigneshwar | All (top bar) | Built |
 | GET | `/menu` | Carolina | Take Order | Agreed |
 | GET | `/menu/items/{entryId}/price` | Carolina | Take Order | Agreed |
 | POST | `/checks` | Carolina | Take Order | Agreed |
@@ -241,6 +248,42 @@ What it does, in one sentence.
 
 ---
 
+<!-- Shared endpoints (Vigneshwar). -->
+
+### GET /health
+
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
+
+Checks that the backend is running and can reach its database. The frontend calls it once on page load to set the connection dot in the top bar.
+
+**Path / query parameters**
+
+None
+
+**Request body**
+
+None
+
+**Success response** – `200 OK`
+
+```json
+{ "status": "UP", "database": "bizkit" }
+```
+
+**Errors**
+
+| Status | Code | When |
+| --- | --- | --- |
+| 503 | `DATABASE_UNAVAILABLE` | The backend is running but can't reach the database |
+
+**Rules and notes**
+
+- `database` is the name of the database the backend is connected to (`SELECT DB_NAME()`), so it also shows the backend points at the right one.
+- The connection dot has three states: **Connected** (200), **Database offline** (the server answered with an error, such as this 503) and **Server offline** (no response at all: the backend is down or CORS refused the request).
+- It's also the first request to prove CORS works between the frontend and the backend.
+
+---
+
 <!-- Menu and order endpoints (Carolina). -->
 
 ### GET /menu
@@ -295,7 +338,7 @@ The root MenuNode. Its children are the top-level menus (Food, Drinks), then gro
 
 | Status | Code | When |
 | --- | --- | --- |
-| 500 | | Unexpected failure only; this endpoint has no expected errors |
+| 500 | `INTERNAL_ERROR` | Unexpected failure only; this endpoint has no expected errors |
 
 **Rules and notes**
 
@@ -599,7 +642,7 @@ An array of TableSummary, in table-number order.
 
 | Status | Code | When |
 | --- | --- | --- |
-| 500 | | Unexpected failure only; this endpoint has no expected errors |
+| 500 | `INTERNAL_ERROR` | Unexpected failure only; this endpoint has no expected errors |
 
 **Rules and notes**
 
@@ -1013,7 +1056,7 @@ When the top entry is blocked:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 500 | | Unexpected failure only; this endpoint has no expected errors |
+| 500 | `INTERNAL_ERROR` | Unexpected failure only; this endpoint has no expected errors |
 
 **Rules and notes**
 
@@ -1143,7 +1186,7 @@ ShiftSummary.
 
 | Status | Code | When |
 | --- | --- | --- |
-| 500 | | Unexpected failure only; there is always an open shift |
+| 500 | `INTERNAL_ERROR` | Unexpected failure only; there is always an open shift |
 
 **Rules and notes**
 
@@ -1430,6 +1473,39 @@ public interface Undoable {   // implemented by OrderService and FloorService
 ```
 
 **Flow for `POST /undo`.** The undo controller pops the top entry. If any check in `touchedCheckIds` now has a payment (fully or partly paid), the entry is discarded and the request fails with `CHECK_HAS_PAYMENT`. Otherwise the entry goes to the service that owns its type (order service for the first three types, floor service for the rest), whose `revert` makes the change, saves it and returns the ChangeResult. Each owner writes the undo logic for their own actions; Vigneshwar owns the stack, the dispatch and the paid-check rule.
+
+#### How a service pushes an undo action
+
+**Owner:** Vigneshwar · **Used by:** Carolina (order service), Tolu (floor service)
+
+The app has one `UndoManager` (package `com.bizkit.undo`). After an action **succeeds and is saved**, the service builds one `UndoAction` with the factory for its type and pushes it. Push nothing if the action failed or changed nothing (for example `CHOOSE_CHECK`).
+
+| Action | Service | Factory |
+| --- | --- | --- |
+| Open a check | Order | `UndoAction.openCheck(label, newCheckId)` |
+| Add an item | Order | `UndoAction.addItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionAddedAt))` |
+| Remove an item | Order | `UndoAction.removeItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionRemovedFrom), removedOrderItem)` |
+| Move to another course | Floor | `UndoAction.moveCourse(label, moves)` |
+| Move to another table | Floor | `UndoAction.moveTable(label, moves, createdCheckId or NONE, closedSourceCheckId or NONE)` |
+| Split | Floor | `UndoAction.split(label, moves, newCheckId)` |
+
+Each moved item is one `ItemMove.moved(orderItemId, fromCheckId, fromCourseId, fromPosition, toCheckId, toCourseId, previousMovedFrom)`. **Record `fromPosition` before removing anything**: walk the list, note the positions, then remove from the highest position down (section 5.1).
+
+```java
+// Floor service, at the end of a successful course move
+ItemMove[] moves = new ItemMove[selectedCount];
+// ... fill moves[i] = ItemMove.moved(item.getId(), checkId, oldCourseId, oldPosition,
+//                                     checkId, targetCourseId, item.getMovedFrom());
+undoManager.push(UndoAction.moveCourse("Moved " + selectedCount + " items to " + courseName, moves));
+return changeResult(touchedChecks, undoManager);   // undo state in the response
+```
+
+- The label is the Snackbar text and the Undo button text: `"Moved 2 items to Apps"`, `"Merged 2 items"`, `"Split 1 item"`.
+- Factories throw `IllegalArgumentException` on bad input (missing destination, an item listed twice, a course move that changes check), so mistakes show up in your tests, not during the demo.
+- `touchedCheckIds` is worked out automatically from the moves and the created and closed checks. The undo endpoint uses it for the paid-check rule.
+- `movesInRestoreOrder()` returns the moves in the order to put items back (ascending original position), for your `revert`.
+- `removedItem` is typed `Object` until `common/model/OrderItem` is on main; it will then become `OrderItem`.
+- Reverting is not the manager's job: the undo endpoint (#16) pops the entry and hands it to the service that owns its type.
 
 ### 5.3 MenuTree methods
 

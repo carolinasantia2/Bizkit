@@ -32,16 +32,16 @@ TABLES=(
   "02_menu/Category.sql"
   "02_menu/MenuItem.sql"
   "02_menu/AddOn.sql"
-  # Tolu (#12): uncomment when the files exist
-  # "03_checks_orders/GuestCheck.sql"
-  # "03_checks_orders/OrderItem.sql"
-  # "03_checks_orders/OrderItemAddOn.sql"
-  # "04_floor_operations/ItemTransfer.sql"
-  # Vigneshwar (#13): uncomment when the files exist
-  # "05_payments/Payment.sql"
-  # "05_payments/CardPayment.sql"
-  # "05_payments/CashPayment.sql"
-  # "06_shift_close/ShiftCarryover.sql"
+  # Tolu (#12)
+  "03_checks_orders/GuestCheck.sql"
+  "03_checks_orders/OrderItem.sql"
+  "03_checks_orders/OrderItemAddOn.sql"
+  "04_floor_operations/ItemTransfer.sql"
+  # Vigneshwar (#13)
+  "05_payments/Payment.sql"
+  "05_payments/CardPayment.sql"
+  "05_payments/CashPayment.sql"
+  "06_shift_close/ShiftCarryover.sql"
 )
 
 # Indexes, triggers and views run after every table exists.
@@ -54,8 +54,8 @@ OBJECTS=(
 SEEDS=(
   "foundation_data.sql"
   "menu_data.sql"
-  # Tolu (#12):       "checks_orders_data.sql"
-  # Vigneshwar (#13): "payments_data.sql"
+  "checks_orders_data.sql"        # Tolu (#12)
+  "payments_data.sql"             # Vigneshwar (#13)
 )
 
 DROP_SCRIPT="scripts/pre-deployment/drop_all_objects.sql"
