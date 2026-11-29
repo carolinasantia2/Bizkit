@@ -1322,7 +1322,7 @@ These are the Java types everyone codes against. Like the endpoints, each one mo
 
 ### 5.1 ListInterface
 
-**Owner:** Tolu · **Used by:** everyone · **Status:** Agreed (array-based)
+**Owner:** Tolu · **Used by:** everyone · **Status:** Built (`ArrayBasedList`)
 
 Package `com.bizkit.adt.list`. One generic list for checks on a table, courses on a check, items in a course, tables, the shift's paid checks, report rows and a menu node's children.
 
@@ -1335,6 +1335,8 @@ public interface ListInterface<T> extends Iterable<T> {
     T remove(int position);            // remove and return; later entries shift down by one
     T get(int position);
     T set(int position, T entry);      // replace and return the old entry
+    boolean contains(T entry);         // true if any entry equals it
+    int indexOf(T entry);              // position of the first equal entry, or -1
     int size();
     boolean isEmpty();
     void clear();
@@ -1350,7 +1352,8 @@ public interface ListInterface<T> extends Iterable<T> {
 | `null` entries | Not allowed. `add` and `set` throw `IllegalArgumentException` |
 | Empty list | `remove` and `get` on an empty list are out of range. `isEmpty()` is `true` and `size()` is `0` |
 | Iterator | Visits entries from position 0 up, so the enhanced `for` loop works. Its `remove()` isn't supported and throws `UnsupportedOperationException` |
-| Changing the list while iterating | Not supported. Collect the positions first, then change the list after the loop |
+| Changing the list while iterating | Not supported. Collect the positions first, then change the list after the loop. Adding, removing or clearing mid-loop makes the iterator throw `ConcurrentModificationException`; `set` is allowed |
+| Searching | `contains` and `indexOf` compare with `equals`, so a model class searched this way (for example `OrderItem`) needs an `equals` based on its ID. A `null` argument throws `IllegalArgumentException` |
 
 **Removing several items (multi-select move, merge, split).** Walk the list once and record the positions of the selected items; they come out in ascending order. Then remove them starting from the last recorded position and going down. Removing from the top keeps every lower position valid.
 
@@ -1359,6 +1362,8 @@ public interface ListInterface<T> extends Iterable<T> {
 Example: a course holds `[Caesar, parm, carbonara, tiramisu]` and the parm and carbonara are selected. Recorded positions are 1 and 2. Remove 2 (carbonara), then 1 (parm), leaving `[Caesar, tiramisu]`. Undo inserts parm at 1, then carbonara at 2, giving back `[Caesar, parm, carbonara, tiramisu]`.
 
 **Implementation: array-based (decided).** `get` and `set` are O(1), which the shift report's sorts need, and the timing comparison then measures the sorting algorithms rather than the list. Our lists are short, so shifting entries on insert and remove costs nothing noticeable. Vigneshwar to confirm, since his sorting code depends on it.
+
+Classes: `ArrayBasedList<T>` (create with `new ArrayBasedList<>()`) and its iterator `ArrayBasedListIterator<T>`, both in `com.bizkit.adt.list`. The array starts with room for 10 entries and doubles when full.
 
 | | Array-based (chosen) | Linked |
 | --- | --- | --- |
@@ -1471,7 +1476,7 @@ public interface MenuTreeInterface {
 
 | # | Question | Decision | Status |
 | --- | --- | --- | --- |
-| 1 | `java.util.Iterator` | `adt/list/` imports `java.util.Iterator` so the enhanced `for` loop works. It's an interface, not a collection; the list and iterator class are our own. | Agreed; Tolu confirming with the TA |
+| 1 | `java.util.Iterator` | `adt/list/` imports `java.util.Iterator` so the enhanced `for` loop works. It's an interface, not a collection; the list and iterator class are our own. | Confirmed by the TA (Nov 27). Iterable and Iterator are allowed; the list itself must be a complete implementation first. The iterator also uses `java.util.NoSuchElementException` and `ConcurrentModificationException`, which the Iterator contract names; neither stores data |
 | 2 | Who made the change? | Actions on a check use the check's server. Opening a check and closing the shift send the `employeeId` shown in the top bar. | Agreed |
 | 3 | Undo after a payment | Undo never changes a check that has a payment. If the top entry touches a check that is now fully or partly paid, Undo discards it and returns `CHECK_HAS_PAYMENT`, so the stack doesn't get stuck. | Agreed by Carolina and Tolu; Vigneshwar to confirm |
 | 3a | Part-paid checks (Tolu) | With split tender, a check can be `OPEN` with a payment. Once it has any payment, moving items off it, splitting, removing items and Undo are blocked with `CHECK_HAS_PAYMENT`, so it can't end up overpaid. Adding, sending and merging in are allowed. | Agreed by Carolina and Tolu |
