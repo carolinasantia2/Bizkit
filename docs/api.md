@@ -196,12 +196,12 @@ Returned by every endpoint that changes data.
 | POST | `/checks/{checkId}/items` | Carolina | Take Order | Agreed |
 | DELETE | `/checks/{checkId}/items/{orderItemId}` | Carolina | Take Order | Agreed |
 | POST | `/checks/{checkId}/send` | Carolina | Take Order | Agreed |
-| GET | `/tables` | Tolu | Tables | Agreed |
-| GET | `/tables/{tableId}/checks` | Tolu | Tables, Take Order | Agreed |
-| POST | `/checks/{checkId}/items/move-course` | Tolu | Tables | Agreed |
-| POST | `/items/move-table` | Tolu | Tables | Agreed |
-| POST | `/checks/{checkId}/split` | Tolu | Tables | Agreed |
-| POST | `/checks/{checkId}/payments` | Tolu | Tables | Agreed |
+| GET | `/tables` | Tolu | Tables | Built |
+| GET | `/tables/{tableId}/checks` | Tolu | Tables, Take Order | Built |
+| POST | `/checks/{checkId}/items/move-course` | Tolu | Tables | Built |
+| POST | `/items/move-table` | Tolu | Tables | Built |
+| POST | `/checks/{checkId}/split` | Tolu | Tables | Built |
+| POST | `/checks/{checkId}/payments` | Tolu | Tables | Built |
 | GET | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
 | POST | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
 | POST | `/undo/skip` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
@@ -614,7 +614,7 @@ ChangeResult with the updated check.
 
 ### GET /tables
 
-**Owner:** Tolu · **Called by:** Tables · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables · **Status:** Built
 
 Returns every dining table with its open-check count and open total, for the table grid.
 
@@ -655,7 +655,7 @@ An array of TableSummary, in table-number order.
 
 ### GET /tables/{tableId}/checks
 
-**Owner:** Tolu · **Called by:** Tables, Take Order · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables, Take Order · **Status:** Built
 
 Returns the open checks on one table, with all their courses and items.
 
@@ -734,7 +734,7 @@ An array of Check, in `checkLabel` order. Empty array if the table has no open c
 
 ### POST /checks/{checkId}/items/move-course
 
-**Owner:** Tolu · **Called by:** Tables · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables · **Status:** Built
 
 Moves several selected items on one check to another course in one action (coworker issue 1).
 
@@ -790,7 +790,7 @@ ChangeResult.
 
 ### POST /items/move-table
 
-**Owner:** Tolu · **Called by:** Tables · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables · **Status:** Built
 
 Moves selected items to another table, following the auto-merge rules (coworker issue 2).
 
@@ -882,7 +882,7 @@ Table 5 has two checks, so nothing moved yet:
 
 ### POST /checks/{checkId}/split
 
-**Owner:** Tolu · **Called by:** Tables · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables · **Status:** Built
 
 Moves selected items into a new check on the same table, for guests who pay separately.
 
@@ -939,7 +939,7 @@ ChangeResult with both checks: the original first, then the new one.
 
 ### POST /checks/{checkId}/payments
 
-**Owner:** Tolu · **Called by:** Tables · **Status:** Agreed
+**Owner:** Tolu · **Called by:** Tables · **Status:** Built
 
 Records a payment on a check, and marks the check paid once its total is covered.
 
