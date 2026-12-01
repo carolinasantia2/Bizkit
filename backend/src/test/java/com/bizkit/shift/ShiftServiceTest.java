@@ -2,31 +2,48 @@ package com.bizkit.shift;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.bizkit.adt.list.ArrayBasedList;
+import com.bizkit.common.api.ApiShapes.CheckResponse;
 import com.bizkit.common.error.ApiException;
 import com.bizkit.common.error.ErrorCodes;
 import com.bizkit.common.model.ReportRow;
 import com.bizkit.common.model.SortTiming;
+import com.bizkit.floor.FakeFloorRepository;
+import com.bizkit.floor.FloorService;
+import com.bizkit.shift.ShiftDtos.ShiftCloseRequest;
+import com.bizkit.shift.ShiftDtos.ShiftCloseResponse;
 import com.bizkit.shift.ShiftDtos.ShiftReportResponse;
+import com.bizkit.shift.ShiftDtos.ShiftSummaryResponse;
+import com.bizkit.undo.UndoAction;
+import com.bizkit.undo.UndoManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-// Unit tests for ShiftService, run entirely in memory via FakeShiftRepository.
-// Fake data: Burger(menuItemId=10, qty=2, rev=3000), Soda(20, qty=3, rev=900),
-// Salad(30, qty=1, rev=800). paidCheckCount=2, paidTotalCents=4700.
+// Unit tests for ShiftService, run entirely in memory via FakeShiftRepository and
+// FakeFloorRepository. The floor seed mirrors the demo data: 5 open checks (3–7) and
+// 2 paid checks (1 and 2). Shift 1 (report/sortTiming): paidCheckCount=2, paidTotalCents=4700.
+// Shift 3 / CURRENT (summary/close): paidCheckCount=2, paidTotalCents=6100.
 class ShiftServiceTest {
 
+    private FakeShiftRepository repo;
+    private UndoManager undo;
     private ShiftService service;
 
     @BeforeEach
     void setUp() {
+        repo = new FakeShiftRepository();
+        undo = new UndoManager();
         service = new ShiftService(
-                new FakeShiftRepository(),
-                rows -> new ArrayBasedList<>());   // no-op category totals
+                repo,
+                rows -> new ArrayBasedList<>(),
+                new FloorService(new FakeFloorRepository(), undo),
+                undo);
     }
 
     // ---------- helpers ----------
@@ -216,6 +233,119 @@ class ShiftServiceTest {
             SortTiming[] timings = service.sortTiming(1, "100");
             assertEquals(3, timings[0].itemCount());   // insertion on real rows
             assertEquals(3, timings[1].itemCount());   // merge on real rows
+        }
+    }
+
+    // ======================================================================
+    @Nested
+    class Summary {
+
+        @Test
+        void paidCountAndTotal() {
+            ShiftSummaryResponse resp = service.summary();
+            assertEquals(2, resp.paidCheckCount());
+            assertEquals(6100, resp.paidTotalCents());   // from CURRENT_SHIFT_ID soldLines
+        }
+
+        @Test
+        void openChecksCountFromFloor() {
+            // FakeFloorRepository seeds 5 open checks (3, 4, 5, 6, 7).
+            assertEquals(5, service.summary().openChecks().length);
+        }
+
+        @Test
+        void openChecksInTableNumberOrder() {
+            // Tables: 2 (c3), 4 (c4), 5 (c5, c6), 8 (c7).
+            CheckResponse[] checks = service.summary().openChecks();
+            assertEquals(2, checks[0].tableNumber());
+            assertEquals(4, checks[1].tableNumber());
+            assertEquals(5, checks[2].tableNumber());
+            assertEquals(5, checks[3].tableNumber());
+            assertEquals(8, checks[4].tableNumber());
+        }
+
+        @Test
+        void shiftMetadata() {
+            ShiftSummaryResponse resp = service.summary();
+            assertEquals(FakeShiftRepository.CURRENT_SHIFT_ID, resp.shiftId());
+            assertEquals("Brunch", resp.shiftName());
+            assertEquals("OPEN", resp.status());
+        }
+    }
+
+    // ======================================================================
+    @Nested
+    class Close {
+
+        @Test
+        void blankNextShiftName_400() {
+            error(400, ErrorCodes.VALIDATION_FAILED,
+                    () -> service.close(new ShiftCloseRequest(false, 1, "   ")));
+        }
+
+        @Test
+        void unknownEmployee_404() {
+            error(404, ErrorCodes.EMPLOYEE_NOT_FOUND,
+                    () -> service.close(new ShiftCloseRequest(false, 999, "Dinner")));
+        }
+
+        @Test
+        void openChecksWithCarryOverFalse_409() {
+            error(409, ErrorCodes.OPEN_CHECKS_REMAIN,
+                    () -> service.close(new ShiftCloseRequest(false, 1, "Dinner")));
+        }
+
+        @Test
+        void carryOverTrue_returnsClosedShiftId() {
+            ShiftCloseResponse resp = service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(FakeShiftRepository.CURRENT_SHIFT_ID, resp.closedShiftId());
+        }
+
+        @Test
+        void carryOverTrue_returnsNextShiftId() {
+            ShiftCloseResponse resp = service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(10, resp.nextShiftId());   // FakeShiftRepository.nextInsertedShiftId = 10
+        }
+
+        @Test
+        void carryOverTrue_writesOneRowPerOpenCheck() {
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(5, repo.carryoverRows.size());   // 5 open checks in FakeFloorRepository
+        }
+
+        @Test
+        void carryOverTrue_carriedOverCheckIdsLength() {
+            ShiftCloseResponse resp = service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(5, resp.carriedOverCheckIds().length);
+        }
+
+        @Test
+        void carryOverTrue_checksAndRemovedCheckIds() {
+            ShiftCloseResponse resp = service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            // Checks stay on their tables (no removals).
+            assertEquals(5, resp.checks().length);
+            assertEquals(0, resp.removedCheckIds().length);
+        }
+
+        @Test
+        void carryOverTrue_clearsUndoStack() {
+            undo.push(UndoAction.openCheck("Test", 1));
+            assertTrue(undo.canUndo());
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertFalse(undo.canUndo());
+        }
+
+        @Test
+        void carryOverTrue_messageFormat() {
+            ShiftCloseResponse resp = service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals("Brunch closed. 5 open checks carried over to Dinner.", resp.message());
+        }
+
+        @Test
+        void closingTwice_409() {
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            error(409, ErrorCodes.SHIFT_ALREADY_CLOSED,
+                    () -> service.close(new ShiftCloseRequest(true, 1, "Evening")));
         }
     }
 }

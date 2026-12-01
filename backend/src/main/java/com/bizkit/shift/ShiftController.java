@@ -1,13 +1,19 @@
 package com.bizkit.shift;
 
 import com.bizkit.common.model.SortTiming;
+import com.bizkit.shift.ShiftDtos.ShiftCloseRequest;
+import com.bizkit.shift.ShiftDtos.ShiftCloseResponse;
 import com.bizkit.shift.ShiftDtos.ShiftReportResponse;
+import com.bizkit.shift.ShiftDtos.ShiftSummaryResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// GET /shifts/{shiftId}/report and GET /shifts/{shiftId}/sort-timing.
+// GET /shifts/current/summary, POST /shifts/current/close,
+// GET /shifts/{shiftId}/report, GET /shifts/{shiftId}/sort-timing.
 // Paths are without /api; the context path will add it. All logic lives in ShiftService.
 @RestController
 public class ShiftController {
@@ -18,6 +24,16 @@ public class ShiftController {
         this.shift = shift;
     }
 
+    @GetMapping("/shifts/current/summary")
+    public ShiftSummaryResponse summary() {
+        return shift.summary();
+    }
+
+    @PostMapping("/shifts/current/close")
+    public ShiftCloseResponse close(@RequestBody ShiftCloseRequest request) {
+        return shift.close(request);
+    }
+
     @GetMapping("/shifts/{shiftId}/report")
     public ShiftReportResponse report(
             @PathVariable int shiftId,
@@ -26,7 +42,7 @@ public class ShiftController {
         return shift.report(shiftId, sortBy, algorithm);
     }
 
-    // sizes is a comma-separated int list,eg: "100,500".
+    // sizes is a comma-separated int list, e.g. "100,500".
     @GetMapping("/shifts/{shiftId}/sort-timing")
     public SortTiming[] sortTiming(
             @PathVariable int shiftId,

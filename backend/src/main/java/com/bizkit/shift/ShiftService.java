@@ -2,32 +2,131 @@ package com.bizkit.shift;
 
 import com.bizkit.adt.list.ArrayBasedList;
 import com.bizkit.adt.list.ListInterface;
+import com.bizkit.common.api.ApiShapes.CheckResponse;
+import com.bizkit.common.api.ResponseMapper;
 import com.bizkit.common.error.ApiException;
 import com.bizkit.common.error.ErrorCodes;
 import com.bizkit.common.model.CategoryTotal;
 import com.bizkit.common.model.ReportRow;
 import com.bizkit.common.model.Shift;
 import com.bizkit.common.model.SortTiming;
+import com.bizkit.floor.FloorDtos;
+import com.bizkit.floor.FloorService;
+import com.bizkit.shift.ShiftDtos.ShiftCloseRequest;
+import com.bizkit.shift.ShiftDtos.ShiftCloseResponse;
 import com.bizkit.shift.ShiftDtos.ShiftReportResponse;
+import com.bizkit.shift.ShiftDtos.ShiftSummaryResponse;
 import com.bizkit.shift.ShiftRepository.SoldLine;
 import com.bizkit.sorting.ReportComparators;
 import com.bizkit.sorting.SortAlgorithm;
 import com.bizkit.sorting.SortComparator;
 import com.bizkit.sorting.SortTimer;
+import com.bizkit.undo.UndoManagerInterface;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Service
 public class ShiftService {
 
     private final ShiftRepository repository;
     private final CategoryTotalsSource categoryTotalsSource;
+    private final FloorService floor;
+    private final UndoManagerInterface undoManager;
 
-    public ShiftService(ShiftRepository repository, CategoryTotalsSource categoryTotalsSource) {
+    public ShiftService(ShiftRepository repository, CategoryTotalsSource categoryTotalsSource,
+                        FloorService floor, UndoManagerInterface undoManager) {
         this.repository = repository;
         this.categoryTotalsSource = categoryTotalsSource;
+        this.floor = floor;
+        this.undoManager = undoManager;
     }
 
+    // ======================================================================
+    // GET /shifts/current/summary
+    // ======================================================================
+
+    public ShiftSummaryResponse summary() {
+        Shift shift = repository.findCurrentShift();
+        if (shift == null) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR,
+                    "No open shift found.");
+        }
+        ListInterface<SoldLine> soldLines = repository.soldLinesForShift(shift.getShiftId());
+        RowsResult result = buildRows(soldLines);
+        CheckResponse[] openChecks = collectOpenChecks();
+        return new ShiftSummaryResponse(
+                shift.getShiftId(), shift.getShiftName(), shift.getStatus(),
+                result.paidCheckCount(), result.paidTotalCents(), openChecks);
+    }
+
+    // ======================================================================
+    // POST /shifts/current/close
+    // ======================================================================
+
+    public ShiftCloseResponse close(ShiftCloseRequest request) {
+        if (request == null) {
+            throw ApiException.validationFailed("Request body is required.");
+        }
+        String nextShiftName = request.nextShiftName();
+        if (nextShiftName == null || nextShiftName.isBlank()) {
+            throw ApiException.validationFailed("nextShiftName is required.");
+        }
+        if (!repository.employeeExists(request.employeeId())) {
+            throw ApiException.notFound(ErrorCodes.EMPLOYEE_NOT_FOUND,
+                    "Employee " + request.employeeId() + " does not exist.");
+        }
+        Shift shift = repository.findCurrentShift();
+        if (shift == null) {
+            throw ApiException.conflict(ErrorCodes.SHIFT_ALREADY_CLOSED, "There is no open shift to close.");
+        }
+        CheckResponse[] openChecks = collectOpenChecks();
+        if (openChecks.length > 0 && !request.carryOver()) {
+            throw ApiException.conflict(ErrorCodes.OPEN_CHECKS_REMAIN,
+                    "The shift has " + openChecks.length + " open check"
+                    + (openChecks.length == 1 ? "" : "s")
+                    + ". Set carryOver to true to carry them over.");
+        }
+
+        int employeeId = request.employeeId();
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        LocalDate today = now.toLocalDate();
+
+        // Build the carried-check ID array before the transaction (checks stay on the floor).
+        int[] carriedIds = new int[openChecks.length];
+        for (int i = 0; i < openChecks.length; i++) {
+            carriedIds[i] = openChecks[i].checkId();
+        }
+
+        // Close + carryover rows + new shift all in one transaction.
+        int[] nextShiftIdHolder = { 0 };
+        repository.inTransaction(() -> {
+            for (CheckResponse check : openChecks) {
+                repository.insertCarryover(shift.getShiftId(), check.checkId(), employeeId, now);
+            }
+            repository.closeShift(shift.getShiftId(), employeeId, now);
+            nextShiftIdHolder[0] = repository.insertShift(nextShiftName, today, now);
+            return null;
+        });
+
+        // Not undoable: clear the stack so the new shift starts clean.
+        undoManager.clear();
+
+        int n = openChecks.length;
+        String message = shift.getShiftName() + " closed."
+                + (n > 0 ? " " + n + " open check" + (n == 1 ? "" : "s")
+                        + " carried over to " + nextShiftName + "." : "");
+
+        return new ShiftCloseResponse(
+                shift.getShiftId(), nextShiftIdHolder[0], carriedIds,
+                openChecks, new int[0], ResponseMapper.undoState(undoManager), message);
+    }
+
+    // ======================================================================
     // GET /shifts/{shiftId}/report
+    // ======================================================================
 
     public ShiftReportResponse report(int shiftId, String sortByParam, String algorithmParam) {
         Shift shift = requireShift(shiftId);
@@ -75,7 +174,9 @@ public class ShiftService {
                 rowsArr, totalsArr);
     }
 
+    // ======================================================================
     // GET /shifts/{shiftId}/sort-timing
+    // ======================================================================
 
     public SortTiming[] sortTiming(int shiftId, String sizesParam) {
         requireShift(shiftId);
@@ -96,7 +197,27 @@ public class ShiftService {
         return result;
     }
 
+    // ======================================================================
     // helpers
+    // ======================================================================
+
+    // Collects all open checks in table-number order, then by label (Check 1, Check 2…),
+    // by iterating the tables List and each table's checks via FloorService.
+    private CheckResponse[] collectOpenChecks() {
+        FloorDtos.TableSummary[] tables = floor.getTables();
+        int total = 0;
+        for (FloorDtos.TableSummary table : tables) {
+            total += table.openCheckCount();
+        }
+        CheckResponse[] result = new CheckResponse[total];
+        int idx = 0;
+        for (FloorDtos.TableSummary table : tables) {
+            for (CheckResponse check : floor.getChecks(table.tableId())) {
+                result[idx++] = check;
+            }
+        }
+        return result;
+    }
 
     // 404 if the shift doesn't exist.
     private Shift requireShift(int shiftId) {
@@ -107,7 +228,6 @@ public class ShiftService {
         return shift;
     }
 
-    
     private RowsResult buildRows(ListInterface<SoldLine> soldLines) {
         // Per-orderItem accumulator: parallel lists track the five values per line.
         // [orderItemId, menuItemId, quantity, unitPriceCents, addOnSumCents]

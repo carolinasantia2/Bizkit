@@ -1,32 +1,112 @@
 package com.bizkit.shift;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bizkit.adt.list.ArrayBasedList;
 import com.bizkit.common.error.ApiExceptionHandler;
+import com.bizkit.floor.FakeFloorRepository;
+import com.bizkit.floor.FloorService;
+import com.bizkit.undo.UndoManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-// Controller tests HTTP status codes and JSON field names,no live database.
-// Uses standaloneSetup with a real ShiftService.
-
+// Controller tests: HTTP status codes and JSON field names, no live database.
+// Uses standaloneSetup with a real ShiftService backed by the fake repositories.
 class ShiftControllerTest {
 
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
+        UndoManager undo = new UndoManager();
         ShiftService service = new ShiftService(
                 new FakeShiftRepository(),
-                rows -> new ArrayBasedList<>());
+                rows -> new ArrayBasedList<>(),
+                new FloorService(new FakeFloorRepository(), undo),
+                undo);
         mvc = MockMvcBuilders
                 .standaloneSetup(new ShiftController(service))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .build();
+    }
+
+    // ---- summary ----
+
+    @Test
+    void summary_200WithExpectedFields() throws Exception {
+        mvc.perform(get("/shifts/current/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shiftId").value(FakeShiftRepository.CURRENT_SHIFT_ID))
+                .andExpect(jsonPath("$.shiftName").value("Brunch"))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.paidCheckCount").value(2))
+                .andExpect(jsonPath("$.paidTotalCents").value(6100))
+                .andExpect(jsonPath("$.openChecks").isArray())
+                .andExpect(jsonPath("$.openChecks.length()").value(5));
+    }
+
+    // ---- close ----
+
+    @Test
+    void close_blankNextShiftName_400() throws Exception {
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":true,\"employeeId\":1,\"nextShiftName\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void close_unknownEmployee_404() throws Exception {
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":true,\"employeeId\":999,\"nextShiftName\":\"Dinner\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("EMPLOYEE_NOT_FOUND"));
+    }
+
+    @Test
+    void close_carryOverFalse_withOpenChecks_409() throws Exception {
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":false,\"employeeId\":1,\"nextShiftName\":\"Dinner\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("OPEN_CHECKS_REMAIN"));
+    }
+
+    @Test
+    void close_carryOverTrue_200WithExpectedFields() throws Exception {
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":true,\"employeeId\":1,\"nextShiftName\":\"Dinner\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.closedShiftId").value(FakeShiftRepository.CURRENT_SHIFT_ID))
+                .andExpect(jsonPath("$.nextShiftId").isNumber())
+                .andExpect(jsonPath("$.carriedOverCheckIds").isArray())
+                .andExpect(jsonPath("$.carriedOverCheckIds.length()").value(5))
+                .andExpect(jsonPath("$.checks").isArray())
+                .andExpect(jsonPath("$.removedCheckIds").isArray())
+                .andExpect(jsonPath("$.undo.canUndo").value(false))
+                .andExpect(jsonPath("$.message").isString());
+    }
+
+    @Test
+    void close_secondClose_409() throws Exception {
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":true,\"employeeId\":1,\"nextShiftName\":\"Dinner\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/shifts/current/close")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carryOver\":true,\"employeeId\":1,\"nextShiftName\":\"Evening\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_ALREADY_CLOSED"));
     }
 
     // ---- report ----

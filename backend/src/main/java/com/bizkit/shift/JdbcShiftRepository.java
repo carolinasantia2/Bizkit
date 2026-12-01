@@ -4,23 +4,36 @@ import com.bizkit.adt.list.ArrayBasedList;
 import com.bizkit.adt.list.ListInterface;
 import com.bizkit.common.model.Shift;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-// Loads shift data with plain JDBC. No ORDER BY or GROUP BY: all aggregation and
+// Loads and writes shift data with plain JDBC. No ORDER BY or GROUP BY: all aggregation and
 // sorting happens in ShiftService. Same style as JdbcFloorRepository.
 @Repository
 public class JdbcShiftRepository implements ShiftRepository {
 
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
 
-    public JdbcShiftRepository(JdbcTemplate jdbc) {
+    public JdbcShiftRepository(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
+        this.transactions = new TransactionTemplate(transactionManager);
+    }
+
+    @Override
+    public <T> T inTransaction(Work<T> work) {
+        return transactions.execute(status -> work.run());
     }
 
     @Override
@@ -75,6 +88,64 @@ public class JdbcShiftRepository implements ShiftRepository {
                     addOnRaw == null ? 0 : toCents(addOnRaw)));
         }, shiftId);
         return rows;
+    }
+
+    @Override
+    public Shift findCurrentShift() {
+        return jdbc.query("""
+                SELECT shiftId, shiftName, businessDate, openedAt, closedAt, closedByEmployeeId
+                FROM dbo.SHIFT
+                WHERE closedAt IS NULL
+                """, rs -> {
+            if (!rs.next()) {
+                return null;
+            }
+            return new Shift(
+                    rs.getInt("shiftId"),
+                    rs.getString("shiftName"),
+                    toLocalDate(rs.getDate("businessDate")),
+                    toLocalDateTime(rs.getTimestamp("openedAt")),
+                    null,
+                    null);
+        });
+    }
+
+    @Override
+    public boolean employeeExists(int employeeId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM dbo.EMPLOYEE WHERE employeeId = ?", Integer.class, employeeId);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public void insertCarryover(int shiftId, int checkId, int employeeId, LocalDateTime carriedAt) {
+        jdbc.update("""
+                INSERT INTO dbo.SHIFT_CARRYOVER (shiftId, checkId, confirmedByEmployeeId, carriedAt)
+                VALUES (?, ?, ?, ?)
+                """, shiftId, checkId, employeeId, Timestamp.valueOf(carriedAt));
+    }
+
+    @Override
+    public void closeShift(int shiftId, int employeeId, LocalDateTime closedAt) {
+        jdbc.update("""
+                UPDATE dbo.SHIFT SET closedAt = ?, closedByEmployeeId = ? WHERE shiftId = ?
+                """, Timestamp.valueOf(closedAt), employeeId, shiftId);
+    }
+
+    @Override
+    public int insertShift(String shiftName, LocalDate businessDate, LocalDateTime openedAt) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement("""
+                    INSERT INTO dbo.SHIFT (shiftName, businessDate, openedAt)
+                    VALUES (?, ?, ?)
+                    """, Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, shiftName);
+            ps.setDate(2, Date.valueOf(businessDate));
+            ps.setTimestamp(3, Timestamp.valueOf(openedAt));
+            return ps;
+        }, keys);
+        return keys.getKey().intValue();
     }
 
     // DECIMAL(8,2) dollars → integer cents, e.g. 13.50 → 1350.
