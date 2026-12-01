@@ -1,5 +1,7 @@
 package com.bizkit.undo;
 
+import com.bizkit.common.model.OrderItem;
+
 // One entry on the Undo stack (docs/api.md, section 5.2). Every undoable action
 // pushes exactly one UndoAction, no matter how many items it changed.
 //
@@ -25,12 +27,12 @@ public final class UndoAction {
     // can't be undone. Working it out once here saves the endpoint from going
     // through the moves every time.
     private final int[] touchedCheckIds;
-    // Only set for REMOVE_ITEM. It's an Object for now because OrderItem
-    // (Carolina's model class) isn't on main yet. Switch it to OrderItem once it is.
-    private final Object removedItem;
+    // Only set for REMOVE_ITEM. We keep a reference, which is safe because a
+    // removed item is HELD and out of every list.
+    private final OrderItem removedItem;
 
     private UndoAction(UndoType type, String label, ItemMove[] moves,
-                       int createdCheckId, int closedCheckId, Object removedItem) {
+                       int createdCheckId, int closedCheckId, OrderItem removedItem) {
         if (type == null) {
             throw new IllegalArgumentException("type is required.");
         }
@@ -61,8 +63,8 @@ public final class UndoAction {
     }
 
     // REMOVE_ITEM: the move records where the item was removed from, and
-    // removedItem is a full copy of the item so Undo can put it back.
-    public static UndoAction removeItem(String label, ItemMove removedFrom, Object removedItem) {
+    // removedItem is the item itself, held here until Undo puts it back.
+    public static UndoAction removeItem(String label, ItemMove removedFrom, OrderItem removedItem) {
         requireInPlace(removedFrom, "REMOVE_ITEM");
         if (removedItem == null) {
             throw new IllegalArgumentException("REMOVE_ITEM needs a copy of the removed item.");
@@ -179,7 +181,7 @@ public final class UndoAction {
     }
 
     // The removed OrderItem for REMOVE_ITEM, otherwise null.
-    public Object getRemovedItem() {
+    public OrderItem getRemovedItem() {
         return removedItem;
     }
 

@@ -1442,7 +1442,7 @@ public class UndoAction {
     int createdCheckId;     // check this action created, or -1 (OPEN_CHECK, NEW_CHECK move, SPLIT)
     int closedCheckId;      // check this action closed, or -1 (source check emptied by a move)
     int[] touchedCheckIds;  // every check involved, for the paid-check rule
-    OrderItem removedItem;  // REMOVE_ITEM only: full copy of the item, to put it back
+    OrderItem removedItem;  // REMOVE_ITEM only: the item itself, held here until Undo puts it back
 }
 ```
 
@@ -1485,7 +1485,7 @@ The app has one `UndoManager` (package `com.bizkit.undo`). After an action **suc
 | --- | --- | --- |
 | Open a check | Order | `UndoAction.openCheck(label, newCheckId)` |
 | Add an item | Order | `UndoAction.addItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionAddedAt))` |
-| Remove an item | Order | `UndoAction.removeItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionRemovedFrom), removedOrderItem)` |
+| Remove an item | Order | `UndoAction.removeItem(label, ItemMove.inPlace(orderItemId, checkId, courseId, positionRemovedFrom), orderItem)` |
 | Move to another course | Floor | `UndoAction.moveCourse(label, moves)` |
 | Move to another table | Floor | `UndoAction.moveTable(label, moves, createdCheckId or NONE, closedSourceCheckId or NONE)` |
 | Split | Floor | `UndoAction.split(label, moves, newCheckId)` |
@@ -1505,7 +1505,7 @@ return changeResult(touchedChecks, undoManager);   // undo state in the response
 - Factories throw `IllegalArgumentException` on bad input (missing destination, an item listed twice, a course move that changes check), so mistakes show up in your tests, not during the demo.
 - `touchedCheckIds` is worked out automatically from the moves and the created and closed checks. The undo endpoint uses it for the paid-check rule.
 - `movesInRestoreOrder()` returns the moves in the order to put items back (ascending original position), for your `revert`.
-- `removedItem` is typed `Object` until `common/model/OrderItem` is on main; it will then become `OrderItem`.
+- Before undoing a `MOVE_COURSE`, `MOVE_TABLE` or `SPLIT`, check each item is still where the action left it: compare its `toCheckId` and `toCourseId` only, not its position, because positions shift when other items move. (The full "still where the action left it" rule, including `ADD_ITEM`, `REMOVE_ITEM` and `OPEN_CHECK`, is decision 8 in 5.4 once Carolina adds it.)
 - Reverting is not the manager's job: the undo endpoint (#16) pops the entry and hands it to the service that owns its type.
 
 ### 5.3 MenuTree methods
