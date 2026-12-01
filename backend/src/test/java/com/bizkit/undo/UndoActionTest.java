@@ -1,5 +1,8 @@
 package com.bizkit.undo;
 
+import com.bizkit.common.model.ItemStatus;
+import com.bizkit.common.model.OrderItem;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -41,9 +44,14 @@ class UndoActionTest {
         assertArrayEquals(new int[] {3}, a.getTouchedCheckIds());
     }
 
+    private static OrderItem fries() {
+        return new OrderItem(21, 3, 121, "Fries", 2, 1, 500, null,
+                ItemStatus.HELD, null, java.time.LocalDateTime.of(2026, 12, 4, 11, 5));
+    }
+
     @Test
     void removeItemKeepsTheRemovedItem() {
-        Object fries = "Fries order item";
+        OrderItem fries = fries();
         UndoAction a = UndoAction.removeItem("Removed Fries", ItemMove.inPlace(21, 3, 2, 1), fries);
         assertSame(fries, a.getRemovedItem());
         assertThrows(IllegalArgumentException.class,
@@ -53,7 +61,7 @@ class UndoActionTest {
     @Test
     void addAndRemoveRejectADestination() {
         assertThrows(IllegalArgumentException.class, () -> UndoAction.addItem("x", parmToApps()));
-        assertThrows(IllegalArgumentException.class, () -> UndoAction.removeItem("x", parmToApps(), "item"));
+        assertThrows(IllegalArgumentException.class, () -> UndoAction.removeItem("x", parmToApps(), fries()));
     }
 
     @Test
