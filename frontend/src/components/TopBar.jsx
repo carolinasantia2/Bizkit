@@ -10,7 +10,8 @@ const STATUS_TEXT = {
 }
 
 /**
- * The bar across every screen: app name, the three tabs, server status and Undo.
+ * The bar across every screen: app name, the tabs, server status, Undo and the
+ * server shown on the open check ("Server: Maya R.", wireframes 1.1 to 3.3).
  * Undo is a placeholder until the Close Shift task wires it to /undo; it already
  * takes the shared UndoState shape so that wiring only passes props.
  */
@@ -23,6 +24,7 @@ export default function TopBar({
   undo = NO_UNDO,
   onUndo,
   onSkip,
+  serverName,
 }) {
   const tabRefs = useRef([])
 
@@ -91,6 +93,8 @@ export default function TopBar({
             </button>
           )}
         </div>
+
+        {serverName && <span className="topbar-server">Server: {serverName}</span>}
       </div>
     </header>
   )
