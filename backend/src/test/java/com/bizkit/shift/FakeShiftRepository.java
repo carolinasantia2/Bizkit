@@ -39,12 +39,18 @@ class FakeShiftRepository implements ShiftRepository {
 
     // Tracks whether closeShift() has been called, so findCurrentShift() returns null afterwards.
     boolean currentShiftClosed = false;
+    // openedAt used for CURRENT_SHIFT_ID; override per test to exercise past/future paths.
+    LocalDateTime currentShiftOpenedAt = DAY.atTime(9, 0);
     // Every carryover row written by insertCarryover(): [shiftId, checkId, employeeId].
     final ListInterface<int[]> carryoverRows = new ArrayBasedList<>();
+    // The closedAt value passed to closeShift(); used by time-sensitive tests.
+    LocalDateTime closedAtTime = null;
     // The ID given to the next inserted shift; starts at 10 to avoid collisions.
     int nextInsertedShiftId = 10;
     // The name of the most recently inserted shift.
     String lastInsertedShiftName = null;
+    // paidAt values returned for CURRENT_SHIFT_ID; add entries to simulate future payments.
+    final ListInterface<LocalDateTime> paidAtTimes = new ArrayBasedList<>();
 
     @Override
     public Shift findShift(int shiftId) {
@@ -63,7 +69,7 @@ class FakeShiftRepository implements ShiftRepository {
         if (currentShiftClosed) {
             return null;
         }
-        return new Shift(CURRENT_SHIFT_ID, "Brunch", DAY, DAY.atTime(9, 0));
+        return new Shift(CURRENT_SHIFT_ID, "Brunch", DAY, currentShiftOpenedAt);
     }
 
     @Override
@@ -100,8 +106,17 @@ class FakeShiftRepository implements ShiftRepository {
     }
 
     @Override
+    public ListInterface<LocalDateTime> paidAtForShift(int shiftId) {
+        if (shiftId == CURRENT_SHIFT_ID) {
+            return paidAtTimes;
+        }
+        return new ArrayBasedList<>();
+    }
+
+    @Override
     public void closeShift(int shiftId, int employeeId, LocalDateTime closedAt) {
         currentShiftClosed = true;
+        closedAtTime = closedAt;
     }
 
     @Override

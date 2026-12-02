@@ -21,6 +21,7 @@ import com.bizkit.shift.ShiftDtos.ShiftReportResponse;
 import com.bizkit.shift.ShiftDtos.ShiftSummaryResponse;
 import com.bizkit.undo.UndoAction;
 import com.bizkit.undo.UndoManager;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -346,6 +347,33 @@ class ShiftServiceTest {
             service.close(new ShiftCloseRequest(true, 1, "Dinner"));
             error(409, ErrorCodes.SHIFT_ALREADY_CLOSED,
                     () -> service.close(new ShiftCloseRequest(true, 1, "Evening")));
+        }
+
+        @Test
+        void futureShift_closeTimeIsOpenedAtPlusOneMinute() {
+            // openedAt = 2026-12-04 09:00 is ahead of today's clock; closeTime must be
+            // openedAt + 1 min so CK_SHIFT_closedAt_after_openedAt is never violated.
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(FakeShiftRepository.DAY.atTime(9, 1), repo.closedAtTime);
+        }
+
+        @Test
+        void futurePayments_closeTimeIsPaidAtPlusOneMinute() {
+            // A payment at 11:00 on the future date beats openedAt + 1 min; closeTime must be 11:01.
+            LocalDateTime paidAt = FakeShiftRepository.DAY.atTime(11, 0);
+            repo.paidAtTimes.add(paidAt);
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            assertEquals(paidAt.plusMinutes(1), repo.closedAtTime);
+        }
+
+        @Test
+        void normalCase_closeTimeIsNow() {
+            // openedAt in the past → now wins; close must succeed without touching the constraint.
+            repo.currentShiftOpenedAt = LocalDateTime.now().minusHours(2).withNano(0);
+            LocalDateTime before = LocalDateTime.now().withNano(0);
+            service.close(new ShiftCloseRequest(true, 1, "Dinner"));
+            LocalDateTime after = LocalDateTime.now().withNano(0);
+            assertTrue(!repo.closedAtTime.isBefore(before) && !repo.closedAtTime.isAfter(after));
         }
     }
 }

@@ -91,8 +91,22 @@ public class ShiftService {
         }
 
         int employeeId = request.employeeId();
-        LocalDateTime now = LocalDateTime.now().withNano(0);
-        LocalDate today = now.toLocalDate();
+
+        // Demo data can be dated ahead of the real clock; use the latest safe close time
+        // so CK_SHIFT_closedAt_after_openedAt and any paidAt ordering are never violated.
+        LocalDateTime closeTime = LocalDateTime.now().withNano(0);
+        LocalDateTime openedAtPlusOne = shift.getOpenedAt().plusMinutes(1);
+        if (openedAtPlusOne.isAfter(closeTime)) {
+            closeTime = openedAtPlusOne;
+        }
+        ListInterface<LocalDateTime> paidAts = repository.paidAtForShift(shift.getShiftId());
+        for (int i = 0; i < paidAts.size(); i++) {
+            LocalDateTime candidate = paidAts.get(i).plusMinutes(1);
+            if (candidate.isAfter(closeTime)) {
+                closeTime = candidate;
+            }
+        }
+        LocalDate closeDate = closeTime.toLocalDate();
 
         // Build the carried-check ID array before the transaction (checks stay on the floor).
         int[] carriedIds = new int[openChecks.length];
@@ -101,13 +115,14 @@ public class ShiftService {
         }
 
         // Close + carryover rows + new shift all in one transaction.
+        final LocalDateTime finalCloseTime = closeTime;
         int[] nextShiftIdHolder = { 0 };
         repository.inTransaction(() -> {
             for (CheckResponse check : openChecks) {
-                repository.insertCarryover(shift.getShiftId(), check.checkId(), employeeId, now);
+                repository.insertCarryover(shift.getShiftId(), check.checkId(), employeeId, finalCloseTime);
             }
-            repository.closeShift(shift.getShiftId(), employeeId, now);
-            nextShiftIdHolder[0] = repository.insertShift(nextShiftName, today, now);
+            repository.closeShift(shift.getShiftId(), employeeId, finalCloseTime);
+            nextShiftIdHolder[0] = repository.insertShift(nextShiftName, closeDate, finalCloseTime);
             return null;
         });
 
