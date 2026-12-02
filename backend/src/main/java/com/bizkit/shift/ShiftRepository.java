@@ -27,6 +27,10 @@ public interface ShiftRepository {
     // Writes one SHIFT_CARRYOVER row for an open check being carried into the next shift.
     void insertCarryover(int shiftId, int checkId, int employeeId, LocalDateTime carriedAt);
 
+    // All PAYMENT.paidAt values for the given shift. Used to compute a safe close time
+    // in Java without SQL aggregates (project rule: no GROUP BY / aggregate functions).
+    ListInterface<LocalDateTime> paidAtForShift(int shiftId);
+
     // Sets closedAt and closedByEmployeeId on the shift row.
     void closeShift(int shiftId, int employeeId, LocalDateTime closedAt);
 

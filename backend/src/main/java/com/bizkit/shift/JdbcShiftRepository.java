@@ -118,6 +118,17 @@ public class JdbcShiftRepository implements ShiftRepository {
     }
 
     @Override
+    public ListInterface<LocalDateTime> paidAtForShift(int shiftId) {
+        ListInterface<LocalDateTime> times = new ArrayBasedList<>();
+        jdbc.query("""
+                SELECT paidAt FROM dbo.PAYMENT WHERE shiftId = ?
+                """, rs -> {
+            times.add(toLocalDateTime(rs.getTimestamp("paidAt")));
+        }, shiftId);
+        return times;
+    }
+
+    @Override
     public void insertCarryover(int shiftId, int checkId, int employeeId, LocalDateTime carriedAt) {
         jdbc.update("""
                 INSERT INTO dbo.SHIFT_CARRYOVER (shiftId, checkId, confirmedByEmployeeId, carriedAt)
