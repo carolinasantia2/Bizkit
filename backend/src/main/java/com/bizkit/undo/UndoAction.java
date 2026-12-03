@@ -67,7 +67,7 @@ public final class UndoAction {
     public static UndoAction removeItem(String label, ItemMove removedFrom, OrderItem removedItem) {
         requireInPlace(removedFrom, "REMOVE_ITEM");
         if (removedItem == null) {
-            throw new IllegalArgumentException("REMOVE_ITEM needs a copy of the removed item.");
+            throw new IllegalArgumentException("REMOVE_ITEM needs the removed item.");
         }
         return new UndoAction(UndoType.REMOVE_ITEM, label, new ItemMove[] {removedFrom}, NONE, NONE, removedItem);
     }

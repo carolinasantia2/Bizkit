@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * load builds a fresh copy, like reading the database again, so the tests can
  * check that a failed change is rolled back.
  */
-class FakeFloorRepository implements FloorRepository {
+public class FakeFloorRepository implements FloorRepository {
 
     static final LocalDateTime DAY = LocalDateTime.of(2026, 12, 4, 0, 0);
 
@@ -33,7 +33,7 @@ class FakeFloorRepository implements FloorRepository {
     /** Status of checks that left the floor: [checkId, status letter]. */
     final ListInterface<int[]> statuses = new ArrayBasedList<>();
 
-    FakeFloorRepository() {
+    public FakeFloorRepository() {
         statuses.add(new int[] { 1, 'P' });
         statuses.add(new int[] { 2, 'P' });
     }

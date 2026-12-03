@@ -17,6 +17,7 @@ These apply to every endpoint unless the endpoint says otherwise.
 | JSON fields | camelCase: `orderItemId`, `tableNumber` |
 | IDs | Integers, matching the primary keys in the ERD |
 | Money | **Integer cents**, and the field name ends in `Cents`: `1350` = $13.50 (`unitPriceCents`, `totalCents`). The frontend only formats it for display. Java code also uses `int` cents; repositories convert to and from `DECIMAL(8,2)`. |
+| Stored prices | The database stores each price once: `ORDER_ITEM.unitPrice` is the item's own price when ordered, and each chosen add-on's price is in `ORDER_ITEM_ADD_ON.addOnPrice`. Any price that includes add-ons (`unitPriceCents`, `lineTotalCents`, check totals, report revenue) is calculated by the backend, never stored. See decision 7 in section 5.4. |
 | Dates and times | ISO 8601 strings: `"2026-12-02T18:30:00"` |
 | Status values | Uppercase words, never the single letters stored in the database: `"OPEN"`, `"PAID"`, `"CLOSED"`, `"HELD"`, `"SENT"` |
 | Lists | `GET` endpoints that return a list return a plain JSON array, not an object around it |
@@ -116,8 +117,8 @@ Screens reuse these shapes. **Never return a different version of the same thing
 | `name` | string | |
 | `quantity` | int | |
 | `addOns` | AddOnChoice[] | |
-| `unitPriceCents` | int | Item price plus add-ons, at time of order |
-| `lineTotalCents` | int | `unitPriceCents × quantity` |
+| `unitPriceCents` | int | Item price plus add-ons, at time of order. **Calculated, not stored:** `ORDER_ITEM.unitPrice` (the item's own price) plus each add-on's `priceCents`. In Java: `OrderItem.getUnitPriceWithAddOnsCents()` |
+| `lineTotalCents` | int | `unitPriceCents × quantity`. In Java: `OrderItem.getLineTotalCents()` |
 | `status` | string | `HELD`, `SENT` |
 | `specialRequest` | string or null | |
 | `movedFrom` | string or null | For the merge tag, e.g. `"Merged from Table 2"` |
@@ -128,7 +129,7 @@ Screens reuse these shapes. **Never return a different version of the same thing
 | --- | --- | --- |
 | `addOnId` | int | |
 | `name` | string | |
-| `priceCents` | int | |
+| `priceCents` | int | The add-on's price when ordered (`ORDER_ITEM_ADD_ON.addOnPrice`) |
 
 ### MenuNode
 
@@ -202,13 +203,13 @@ Returned by every endpoint that changes data.
 | POST | `/items/move-table` | Tolu | Tables | Built |
 | POST | `/checks/{checkId}/split` | Tolu | Tables | Built |
 | POST | `/checks/{checkId}/payments` | Tolu | Tables | Built |
-| GET | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| POST | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| POST | `/undo/skip` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| GET | `/shifts/current/summary` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| POST | `/shifts/current/close` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| GET | `/shifts/{shiftId}/report` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| GET | `/shifts/{shiftId}/sort-timing` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
+| GET | `/undo` | Vigneshwar | All (top bar) | Built |
+| POST | `/undo` | Vigneshwar | All (top bar) | Built |
+| POST | `/undo/skip` | Vigneshwar | All (top bar) | Built |
+| GET | `/shifts/current/summary` | Vigneshwar | Close Shift | Built |
+| POST | `/shifts/current/close` | Vigneshwar | Close Shift | Built |
+| GET | `/shifts/{shiftId}/report` | Vigneshwar | Close Shift | Built |
+| GET | `/shifts/{shiftId}/sort-timing` | Vigneshwar | Close Shift | Built |
 
 ---
 
@@ -504,7 +505,8 @@ ChangeResult with the updated check.
 
 **Rules and notes**
 
-- `unitPriceCents` is calculated by `priceWithAddOns` and stored on the order line, so later menu price changes don't affect it.
+- Prices are saved at their current menu values, so later menu price changes don't affect the order: the item's own price goes to `ORDER_ITEM.unitPrice`, and each chosen add-on's price to its `ORDER_ITEM_ADD_ON.addOnPrice` row. The combined price is **not** stored (see "Stored prices" in section 1).
+- The response's `unitPriceCents` is calculated from those saved prices; at the moment of ordering it equals `priceWithAddOns` for the same item and add-ons.
 - The item is added to the end of its course's List with status `HELD`.
 - One Undo entry. Undo removes the item from the position it was added at.
 
@@ -1026,7 +1028,7 @@ ChangeResult plus `payment` and `warning`.
 
 ### GET /undo
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Returns the current state of the Undo button.
 
@@ -1068,7 +1070,7 @@ When the top entry is blocked:
 
 ### POST /undo
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Reverses the most recent undoable action.
 
@@ -1116,7 +1118,7 @@ ChangeResult with every check the undo touched.
 
 ### POST /undo/skip
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Discards a blocked entry from the top of the Undo stack without changing anything, so the entry below it becomes available.
 
@@ -1152,7 +1154,7 @@ UndoState for the new top entry.
 
 ### GET /shifts/current/summary
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Returns the open shift's paid totals and its open checks, for the summary cards.
 
@@ -1197,7 +1199,7 @@ ShiftSummary.
 
 ### POST /shifts/current/close
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Closes the open shift, carrying any open checks over to a new shift (coworker issue 3).
 
@@ -1257,7 +1259,7 @@ ChangeResult plus the closed and new shift IDs.
 
 ### GET /shifts/{shiftId}/report
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Returns the shift's sales report: items sorted by quantity or revenue, and totals per menu category.
 
@@ -1309,13 +1311,14 @@ None
 - Built in Java, never in SQL: iterate the shift's paid checks and their items, and add each item's `quantity` and `lineTotalCents` (add-ons included) to its row in a List of report rows.
 - Rows are sorted with the team's own sorting algorithm, descending by `sortBy`; ties go to the other measure, then to name A–Z. `rank` is assigned after sorting.
 - `categoryTotals` comes from `MenuTreeInterface.categoryTotals`: one entry for every category that directly holds items, in menu display order, with zero-revenue categories left out.
+- `categoryTotals` is an empty list until #14 wires it up.
 - Works for open and closed shifts. For an open shift it shows what's been paid so far.
 
 ---
 
 ### GET /shifts/{shiftId}/sort-timing
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Times both sorting algorithms on report rows of several sizes, for the efficiency comparison.
 
@@ -1494,7 +1497,7 @@ Each moved item is one `ItemMove.moved(orderItemId, fromCheckId, fromCourseId, f
 ```java
 // Floor service, at the end of a successful course move
 ItemMove[] moves = new ItemMove[selectedCount];
-// ... fill moves[i] = ItemMove.moved(item.getId(), checkId, oldCourseId, oldPosition,
+// ... fill moves[i] = ItemMove.moved(item.getOrderItemId(), checkId, oldCourseId, oldPosition,
 //                                     checkId, targetCourseId, item.getMovedFrom());
 undoManager.push(UndoAction.moveCourse("Moved " + selectedCount + " items to " + courseName, moves));
 return changeResult(touchedChecks, undoManager);   // undo state in the response
@@ -1509,7 +1512,7 @@ return changeResult(touchedChecks, undoManager);   // undo state in the response
 
 ### 5.3 MenuTree methods
 
-**Owner:** Carolina · **Used by:** Carolina (menu, order), Vigneshwar (shift report) · **Status:** Agreed by Carolina and Tolu; Vigneshwar to confirm `categoryTotals`
+**Owner:** Carolina · **Used by:** Carolina (menu, order), Vigneshwar (shift report) · **Status:** Built (`LinkedMenuTree`)
 
 Package `com.bizkit.adt.tree`. A general tree of menu entries: categories hold categories or items, items hold add-ons. Each node keeps its children in a `ListInterface<MenuNode>`, so the tree reuses the team's List ADT.
 
@@ -1534,6 +1537,8 @@ public interface MenuTreeInterface {
     MenuNode findByName(String name);                   // recursive, case-insensitive; first match in display order
     int priceWithAddOns(int itemEntryId, int[] addOnIds);
     int countItems();                                   // recursive
+    int size();                                         // recursive: entries of every type, root included
+    int height();                                       // recursive: levels, 1 for a root alone
     ListInterface<CategoryTotal> categoryTotals(ListInterface<ReportRow> rows);
 }
 ```
@@ -1544,9 +1549,12 @@ public interface MenuTreeInterface {
 | `findById`, `findByName` | Return `null` when nothing matches. Services turn `null` into `MENU_ENTRY_NOT_FOUND` |
 | `priceWithAddOns` | Price of the item plus each chosen add-on, recursively, so an add-on's own add-ons would also count. Throws `IllegalArgumentException` if the entry isn't an item or an add-on isn't its child |
 | `countItems` | Number of `ITEM` nodes in the whole tree |
+| `size`, `height` | Number of entries of every type (root included), and number of levels (a root alone is 1). Added while building, for checks and the slides |
 | `categoryTotals` | Recursive: a category's total is the revenue of the items directly under it plus the totals of its sub-categories. Returns one `CategoryTotal` for every category that directly holds items, in display order, leaving out zero totals. Revenue for an item is found in `rows` by `menuItemId`; items not in `rows` count 0 |
 
 `categoryTotals` searches `rows` once per item, so it is O(items × rows). Both are small for one shift, and this keeps the method on our own List instead of a hash map.
+
+Classes: `MenuTreeInterface` and its implementation `LinkedMenuTree` (create with `new LinkedMenuTree(MenuNode.category(1, "Menu", 1))`), `MenuNode` (factories `category`, `item` and `addOn`; nodes are equal by `entryId`) and `EntryType` (with `fromCode('C' / 'I' / 'A')` for loading). `CategoryTotal` is in `common/model`. The demo menu has 32 entries, 13 items and a height of 5; the MenuTree reference doc has each method's full definition.
 
 ### 5.4 Decisions from the contracts meeting
 
@@ -1562,6 +1570,7 @@ public interface MenuTreeInterface {
 | 3d | Blocked Undo display | `GET /undo` reports `blocked` and `blockedReason`. The button is disabled with the reason, and a Skip link (`POST /undo/skip`) discards only a blocked entry. | Agreed by Carolina; Tolu and Vigneshwar to confirm |
 | 5 | List responses | `GET` endpoints that return a list return a plain JSON array. | Agreed |
 | 6 | List implementation | Array-based (see 5.1). | Agreed; Vigneshwar to confirm |
+| 7 | Stored prices (found while reviewing #38) | `ORDER_ITEM.unitPrice` holds the item's own price when ordered, and each chosen add-on keeps its own price in `ORDER_ITEM_ADD_ON.addOnPrice`. Prices with add-ons (`unitPriceCents`, `lineTotalCents`, totals, report revenue) are calculated, never stored. Storing the combined price would duplicate the add-on prices, which 3NF avoids; this matches the seed data (#12), test 6 (#38) and `OrderItem` (#34). The add-item rule was corrected to match. | Agreed by Carolina; matches Tolu's database design. Team to confirm |
 
 ---
 
