@@ -203,13 +203,13 @@ Returned by every endpoint that changes data.
 | POST | `/items/move-table` | Tolu | Tables | Built |
 | POST | `/checks/{checkId}/split` | Tolu | Tables | Built |
 | POST | `/checks/{checkId}/payments` | Tolu | Tables | Built |
-| GET | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| POST | `/undo` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| POST | `/undo/skip` | Vigneshwar | All (top bar) | Draft (Vigneshwar to review) |
-| GET | `/shifts/current/summary` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| POST | `/shifts/current/close` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| GET | `/shifts/{shiftId}/report` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
-| GET | `/shifts/{shiftId}/sort-timing` | Vigneshwar | Close Shift | Draft (Vigneshwar to review) |
+| GET | `/undo` | Vigneshwar | All (top bar) | Built |
+| POST | `/undo` | Vigneshwar | All (top bar) | Built |
+| POST | `/undo/skip` | Vigneshwar | All (top bar) | Built |
+| GET | `/shifts/current/summary` | Vigneshwar | Close Shift | Built |
+| POST | `/shifts/current/close` | Vigneshwar | Close Shift | Built |
+| GET | `/shifts/{shiftId}/report` | Vigneshwar | Close Shift | Built |
+| GET | `/shifts/{shiftId}/sort-timing` | Vigneshwar | Close Shift | Built |
 
 ---
 
@@ -1028,7 +1028,7 @@ ChangeResult plus `payment` and `warning`.
 
 ### GET /undo
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Returns the current state of the Undo button.
 
@@ -1070,7 +1070,7 @@ When the top entry is blocked:
 
 ### POST /undo
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Reverses the most recent undoable action.
 
@@ -1118,7 +1118,7 @@ ChangeResult with every check the undo touched.
 
 ### POST /undo/skip
 
-**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** All (top bar) · **Status:** Built
 
 Discards a blocked entry from the top of the Undo stack without changing anything, so the entry below it becomes available.
 
@@ -1154,7 +1154,7 @@ UndoState for the new top entry.
 
 ### GET /shifts/current/summary
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Returns the open shift's paid totals and its open checks, for the summary cards.
 
@@ -1199,7 +1199,7 @@ ShiftSummary.
 
 ### POST /shifts/current/close
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Closes the open shift, carrying any open checks over to a new shift (coworker issue 3).
 
@@ -1259,7 +1259,7 @@ ChangeResult plus the closed and new shift IDs.
 
 ### GET /shifts/{shiftId}/report
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Returns the shift's sales report: items sorted by quantity or revenue, and totals per menu category.
 
@@ -1311,13 +1311,14 @@ None
 - Built in Java, never in SQL: iterate the shift's paid checks and their items, and add each item's `quantity` and `lineTotalCents` (add-ons included) to its row in a List of report rows.
 - Rows are sorted with the team's own sorting algorithm, descending by `sortBy`; ties go to the other measure, then to name A–Z. `rank` is assigned after sorting.
 - `categoryTotals` comes from `MenuTreeInterface.categoryTotals`: one entry for every category that directly holds items, in menu display order, with zero-revenue categories left out.
+- `categoryTotals` is an empty list until #14 wires it up.
 - Works for open and closed shifts. For an open shift it shows what's been paid so far.
 
 ---
 
 ### GET /shifts/{shiftId}/sort-timing
 
-**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Draft (Vigneshwar to review)
+**Owner:** Vigneshwar · **Called by:** Close Shift · **Status:** Built
 
 Times both sorting algorithms on report rows of several sizes, for the efficiency comparison.
 
