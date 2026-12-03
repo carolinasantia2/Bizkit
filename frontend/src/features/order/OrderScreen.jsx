@@ -162,13 +162,17 @@ export default function OrderScreen({
     const label = active.checkLabel
     const result = await run(() => floorApi.pay(active.checkId, payment))
     if (!result) return
+    // The change to hand back comes from the server, the source of truth.
+    const change = result.payment?.changeDueCents > 0 ? ` · Change due ${formatCents(result.payment.changeDueCents)}` : ''
     if (result.checks[0]?.status === 'PAID') {
       onResult(
-        `${label} paid · moved to today's paid checks${result.warning ? `. ${result.warning.message}` : ''}`,
+        `${label} paid · moved to today's paid checks${change}${result.warning ? `. ${result.warning.message}` : ''}`,
         result.undo,
       )
       changeMode('menu')
       setActiveId(others[0]?.checkId ?? null)
+    } else if (change) {
+      onResult(`${result.message}${change}`, result.undo)
     }
   }
 

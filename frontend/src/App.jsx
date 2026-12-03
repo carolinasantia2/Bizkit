@@ -6,14 +6,16 @@ import FloorPlan from './features/floor/FloorPlan.jsx'
 import OrderScreen from './features/order/OrderScreen.jsx'
 import { api } from './api/client.js'
 
-// The four tabs from the wireframes (Tables, Order, Checks, Shift).
+// The four tabs from the wireframes (Tables, Order, Checks, Shift). Checks is
+// out of scope for this version, so it is shown disabled with the reason, like
+// the other out-of-scope features (docs/api.md section 6).
 const TABS = [
   { id: 'tables', label: 'Tables' },
   { id: 'order', label: 'Order' },
   {
     id: 'checks',
     label: 'Checks',
-    description: "Not covered by this version's wireframes yet.",
+    disabledReason: 'All checks across tables: planned for a future version.',
   },
   {
     id: 'shift',
