@@ -191,12 +191,12 @@ Returned by every endpoint that changes data.
 | Method | Path | Owner | Screen | Status |
 | --- | --- | --- | --- | --- |
 | GET | `/health` | Vigneshwar | All (top bar) | Built |
-| GET | `/menu` | Carolina | Take Order | Agreed |
-| GET | `/menu/items/{entryId}/price` | Carolina | Take Order | Agreed |
-| POST | `/checks` | Carolina | Take Order | Agreed |
-| POST | `/checks/{checkId}/items` | Carolina | Take Order | Agreed |
-| DELETE | `/checks/{checkId}/items/{orderItemId}` | Carolina | Take Order | Agreed |
-| POST | `/checks/{checkId}/send` | Carolina | Take Order | Agreed |
+| GET | `/menu` | Carolina | Take Order | Built |
+| GET | `/menu/items/{entryId}/price` | Carolina | Take Order | Built |
+| POST | `/checks` | Carolina | Take Order | Built |
+| POST | `/checks/{checkId}/items` | Carolina | Take Order | Built |
+| DELETE | `/checks/{checkId}/items/{orderItemId}` | Carolina | Take Order | Built |
+| POST | `/checks/{checkId}/send` | Carolina | Take Order | Built |
 | GET | `/tables` | Tolu | Tables | Built |
 | GET | `/tables/{tableId}/checks` | Tolu | Tables, Take Order | Built |
 | POST | `/checks/{checkId}/items/move-course` | Tolu | Tables | Built |
@@ -289,7 +289,7 @@ None
 
 ### GET /menu
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Returns the whole menu as one tree, for the menu browser.
 
@@ -345,13 +345,13 @@ The root MenuNode. Its children are the top-level menus (Food, Drinks), then gro
 
 - Built by a recursive walk of the MenuTree from the root, visiting children in `displayOrder`.
 - Unavailable items are included with `isAvailable: false`, so the frontend can grey them out instead of hiding them.
-- The menu is loaded into the MenuTree once at startup; this endpoint doesn't query the database.
+- The menu is loaded into the MenuTree on first use and kept in memory, so later calls don't query the database. The loading query has no `ORDER BY`: rows are attached parents first, in passes.
 
 ---
 
 ### GET /menu/items/{entryId}/price
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Returns the price of one item with the chosen add-ons, for the live price in the modifier panel.
 
@@ -398,7 +398,7 @@ None
 
 ### POST /checks
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Opens a new, empty check on a table.
 
@@ -451,7 +451,7 @@ ChangeResult with the new check: status `OPEN`, every course present and empty, 
 
 ### POST /checks/{checkId}/items
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Adds a menu item, with add-ons, to a course on a check.
 
@@ -514,7 +514,7 @@ ChangeResult with the updated check.
 
 ### DELETE /checks/{checkId}/items/{orderItemId}
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Removes an item that hasn't been sent to the kitchen yet.
 
@@ -557,13 +557,14 @@ ChangeResult with the updated check.
 
 - Only `HELD` items can be removed. Removing a sent item is a void, which needs a manager in a real restaurant and is out of scope.
 - A check left with no items stays `OPEN`. Unlike a move, the server is still building the order.
-- One Undo entry, which keeps the removed item's full data. Undo re-inserts it at its original position in its original course.
+- Removing deletes the item's add-on rows and its ITEM_TRANSFER history rows, then the item itself. A held item rarely has history; keeping it would need a "deleted" flag the schema doesn't have.
+- One Undo entry, which keeps the removed item itself. Undo re-inserts it at its original position in its original course, with its original ID and add-ons, but not the deleted history rows.
 
 ---
 
 ### POST /checks/{checkId}/send
 
-**Owner:** Carolina · **Called by:** Take Order · **Status:** Agreed
+**Owner:** Carolina · **Called by:** Take Order · **Status:** Built
 
 Sends held items to the kitchen.
 
@@ -1311,7 +1312,6 @@ None
 - Built in Java, never in SQL: iterate the shift's paid checks and their items, and add each item's `quantity` and `lineTotalCents` (add-ons included) to its row in a List of report rows.
 - Rows are sorted with the team's own sorting algorithm, descending by `sortBy`; ties go to the other measure, then to name A–Z. `rank` is assigned after sorting.
 - `categoryTotals` comes from `MenuTreeInterface.categoryTotals`: one entry for every category that directly holds items, in menu display order, with zero-revenue categories left out.
-- `categoryTotals` is an empty list until #14 wires it up.
 - Works for open and closed shifts. For an open shift it shows what's been paid so far.
 
 ---
@@ -1507,7 +1507,7 @@ return changeResult(touchedChecks, undoManager);   // undo state in the response
 - Factories throw `IllegalArgumentException` on bad input (missing destination, an item listed twice, a course move that changes check), so mistakes show up in your tests, not during the demo.
 - `touchedCheckIds` is worked out automatically from the moves and the created and closed checks. The undo endpoint uses it for the paid-check rule.
 - `movesInRestoreOrder()` returns the moves in the order to put items back (ascending original position), for your `revert`.
-- Before undoing a `MOVE_COURSE`, `MOVE_TABLE` or `SPLIT`, check each item is still where the action left it: compare its `toCheckId` and `toCourseId` only, not its position, because positions shift when other items move. (The full "still where the action left it" rule, including `ADD_ITEM`, `REMOVE_ITEM` and `OPEN_CHECK`, is decision 8 in 5.4 once Carolina adds it.)
+- Before undoing a `MOVE_COURSE`, `MOVE_TABLE` or `SPLIT`, check each item is still where the action left it: compare its `toCheckId` and `toCourseId` only, not its position, because positions shift when other items move. (The full "still where the action left it" rule, including `ADD_ITEM`, `REMOVE_ITEM` and `OPEN_CHECK`, is decision 8 in 5.4.)
 - Reverting is not the manager's job: the undo endpoint (#16) pops the entry and hands it to the service that owns its type.
 
 ### 5.3 MenuTree methods
@@ -1571,6 +1571,7 @@ Classes: `MenuTreeInterface` and its implementation `LinkedMenuTree` (create wit
 | 5 | List responses | `GET` endpoints that return a list return a plain JSON array. | Agreed |
 | 6 | List implementation | Array-based (see 5.1). | Agreed; Vigneshwar to confirm |
 | 7 | Stored prices (found while reviewing #38) | `ORDER_ITEM.unitPrice` holds the item's own price when ordered, and each chosen add-on keeps its own price in `ORDER_ITEM_ADD_ON.addOnPrice`. Prices with add-ons (`unitPriceCents`, `lineTotalCents`, totals, report revenue) are calculated, never stored. Storing the combined price would duplicate the add-on prices, which 3NF avoids; this matches the seed data (#12), test 6 (#38) and `OrderItem` (#34). The add-item rule was corrected to match. | Agreed by Carolina; matches Tolu's database design. Team to confirm |
+| 8 | Still where the action left it | An Undo entry is blocked if its items aren't where the action left them. **Floor moves:** each item is on its `toCheckId` and `toCourseId`, and a check the move created holds only the moved items. **Add item:** the item is still on its check and course, and still `HELD` (removing a sent item would be a void). **Remove item:** its check is open and its old position still exists. **Open check:** the check is still open and empty. A blocked entry shows "Can't undo: an item has moved since" and offers Skip. | Built (floor rules in #39, order rules in #14) |
 
 ---
 
