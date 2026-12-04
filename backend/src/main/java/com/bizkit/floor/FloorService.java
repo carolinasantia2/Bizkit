@@ -570,6 +570,46 @@ public class FloorService {
         return null;
     }
 
+    /**
+     * Runs a change from another service under the floor's lock and in one
+     * transaction, exactly like the floor's own changes: if saving fails, the
+     * floor is reloaded from the database on the next request.
+     */
+    public synchronized <T> T changeFloor(FloorRepository.Work<T> work) {
+        ensureLoaded();
+        return change(work);
+    }
+
+    /**
+     * Finds an open check another service may change, or throws the same 404
+     * or 409 the floor endpoints use (not found, paid, closed, and the
+     * part-paid rule when {@code blockIfPaymentExists} is true).
+     */
+    public synchronized Check requireOpenCheck(int checkId, boolean blockIfPaymentExists) {
+        ensureLoaded();
+        return requireChangeableCheck(checkId, blockIfPaymentExists);
+    }
+
+    /**
+     * Opens a new, empty check on a table, with every course, in the current
+     * shift, and saves it. Call it inside {@link #changeFloor}.
+     */
+    public synchronized Check openCheck(int tableId, int serverId, String serverName, int guestCount) {
+        ensureLoaded();
+        DiningTable table = findTable(tableId);
+        if (table == null) {
+            throw ApiException.notFound(ErrorCodes.TABLE_NOT_FOUND, "Table " + tableId + " does not exist.");
+        }
+        Check check = new Check(0, tableId, serverId, serverName, repository.currentShiftId(), guestCount,
+                CheckStatus.OPEN, now(), null);
+        for (Course course : courses) {
+            check.addCourse(new Course(course.getCourseId(), course.getCourseNumber(), course.getCourseName()));
+        }
+        check.assignId(repository.insertCheck(check));
+        table.addCheck(check);
+        return check;
+    }
+
     // ======================================================================
     // Helpers
     // ======================================================================
