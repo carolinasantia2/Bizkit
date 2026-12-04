@@ -286,9 +286,8 @@ export default function ShiftScreen({ refreshKey = 0, onUndoStateChange, setSnac
           <button
             type="button"
             className="button"
-            onClick={() =>
-              setSnackbar({ message: 'Printing is not available in this version.', tone: 'info' })
-            }
+            aria-disabled="true"
+            title="Printing: planned for a future version."
           >
             Print report
           </button>
@@ -367,7 +366,13 @@ export default function ShiftScreen({ refreshKey = 0, onUndoStateChange, setSnac
           type="button"
           className="button button-primary"
           disabled={busy}
-          onClick={() => handleClose(false)}
+          onClick={() => {
+            if (summary.openChecks.length > 0) {
+              setCarryOverOpen(true)
+            } else {
+              handleClose(false)
+            }
+          }}
         >
           Close shift
         </button>

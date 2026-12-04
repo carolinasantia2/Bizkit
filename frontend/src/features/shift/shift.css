@@ -359,3 +359,8 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+.button[aria-disabled="true"] {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
