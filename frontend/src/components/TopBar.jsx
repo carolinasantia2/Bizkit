@@ -28,12 +28,25 @@ export default function TopBar({
 }) {
   const tabRefs = useRef([])
 
+  // A tab with a disabledReason is shown greyed out with that reason on hover,
+  // can't be opened, and is skipped by the arrow keys.
+  const isEnabled = (index) => !tabs[index].disabledReason
+
+  function step(from, direction) {
+    let next = from
+    for (let i = 0; i < tabs.length; i++) {
+      next = (next + direction + tabs.length) % tabs.length
+      if (isEnabled(next)) return next
+    }
+    return from
+  }
+
   function handleTabKeyDown(event, index) {
     let next = null
-    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
-    if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
-    if (event.key === 'Home') next = 0
-    if (event.key === 'End') next = tabs.length - 1
+    if (event.key === 'ArrowRight') next = step(index, 1)
+    if (event.key === 'ArrowLeft') next = step(index, -1)
+    if (event.key === 'Home') next = step(tabs.length - 1, 1)
+    if (event.key === 'End') next = step(0, -1)
     if (next === null) return
     event.preventDefault()
     onTabChange(tabs[next].id)
@@ -50,6 +63,7 @@ export default function TopBar({
       <nav className="topbar-tabs" role="tablist" aria-label="Screens">
         {tabs.map((tab, index) => {
           const selected = tab.id === activeTab
+          const disabled = Boolean(tab.disabledReason)
           return (
             <button
               key={tab.id}
@@ -60,10 +74,14 @@ export default function TopBar({
               role="tab"
               id={`tab-${tab.id}`}
               aria-selected={selected}
-              aria-controls={`panel-${tab.id}`}
+              aria-controls={disabled ? undefined : `panel-${tab.id}`}
+              aria-disabled={disabled || undefined}
+              title={tab.disabledReason}
               tabIndex={selected ? 0 : -1}
               className="topbar-tab"
-              onClick={() => onTabChange(tab.id)}
+              onClick={() => {
+                if (!disabled) onTabChange(tab.id)
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
               {tab.label}

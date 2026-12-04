@@ -11,18 +11,28 @@ import org.springframework.stereotype.Service;
 // service handles which UndoType), the payment-block rule and the safe pop-and-
 // revert sequence that keeps the entry if the revert fails.
 //
-// Order types (OPEN_CHECK, ADD_ITEM, REMOVE_ITEM) are blocked with a clear
-// reason until an order-side UndoTarget is wired up.
+// Floor types (MOVE_COURSE, MOVE_TABLE, SPLIT) go to FloorUndoTarget; order
+// types (OPEN_CHECK, ADD_ITEM, REMOVE_ITEM) go to OrderUndoTarget (#14).
 @Service
 public class UndoService {
 
     private final UndoManager undoManager;
     private final FloorUndoTarget floorTarget;
+    private final UndoTarget orderTarget;
+
+    /**
+     * Without an order target: order types show as blocked. Kept for the
+     * tests that only exercise the floor side.
+     */
+    public UndoService(UndoManager undoManager, FloorUndoTarget floorTarget) {
+        this(undoManager, floorTarget, null);
+    }
 
     @Autowired
-    public UndoService(UndoManager undoManager, FloorUndoTarget floorTarget) {
+    public UndoService(UndoManager undoManager, FloorUndoTarget floorTarget, OrderUndoTarget orderTarget) {
         this.undoManager = undoManager;
         this.floorTarget = floorTarget;
+        this.orderTarget = orderTarget;
     }
 
     /**
@@ -117,11 +127,11 @@ public class UndoService {
         return false;
     }
 
-    // Returns the UndoTarget for this action type, or null if none is wired up yet.
+    // Returns the UndoTarget for this action type, or null if none is wired up.
     private UndoTarget targetFor(UndoAction action) {
         return switch (action.getType()) {
             case MOVE_COURSE, MOVE_TABLE, SPLIT -> floorTarget;
-            default -> null;
+            case OPEN_CHECK, ADD_ITEM, REMOVE_ITEM -> orderTarget;
         };
     }
 }

@@ -96,6 +96,14 @@ button {
   background: var(--surface-sunken);
 }
 
+/* A tab that is out of scope: greyed out, with the reason on hover. */
+.topbar-tab[aria-disabled="true"],
+.topbar-tab[aria-disabled="true"]:hover {
+  color: var(--text-disabled);
+  background: none;
+  cursor: not-allowed;
+}
+
 /* The wireframes mark the open tab with an outlined box. */
 .topbar-tab[aria-selected="true"] {
   color: var(--text-primary);
