@@ -25,8 +25,7 @@
 }
 
 .floor-main,
-.order-side,
-.action-panel-placeholder {
+.order-side {
   background: var(--surface-sunken);
 }
 

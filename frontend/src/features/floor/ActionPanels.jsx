@@ -135,24 +135,11 @@ export function ChecksOnTablePanel({ tableNumber, checks, activeCheckId, onPick,
           type="button"
           className="button button-block"
           disabled={!onNewCheck}
-          title={onNewCheck ? undefined : 'Opening a check comes with the order endpoints (#14).'}
           onClick={onNewCheck}
         >
           + New check
         </button>
       </div>
-    </div>
-  )
-}
-
-/** Stand-in for Carolina's menu panel (wireframes 1.2 to 1.4, issue #17). */
-export function MenuPlaceholder() {
-  return (
-    <div className="action-panel action-panel-placeholder">
-      <h2 className="panel-title">Menu</h2>
-      <p className="panel-subtitle">
-        The menu browser (search, Food and Drinks, groups, items and add-ons) plugs in here. Built in issue #17.
-      </p>
     </div>
   )
 }

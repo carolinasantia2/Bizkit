@@ -11,6 +11,7 @@ import { RULE_TEXT, formatCents, isPartlyPaid, plural } from './floorApi.js'
  * checks:       every open check on the table, for the switcher pills (2.6)
  * selecting:    show checkboxes (2.1)
  * highlightIds: items to highlight, e.g. just merged or split (2.3, 2.5)
+ * notes:        Map of orderItemId to a short label, e.g. "Just added" (1.4)
  * menu:         [{ label, onClick, disabled }] for the "more" button
  * onRemove:     (item) => void; shows the remove button on each item
  * children:     the buttons at the bottom of the panel
@@ -24,6 +25,7 @@ export default function CheckPanel({
   selecting = false,
   selectedIds = new Set(),
   highlightIds = new Set(),
+  notes = new Map(),
   busy = false,
   menu = [],
   onToggleItem,
@@ -141,6 +143,9 @@ export default function CheckPanel({
                         {item.specialRequest && <span className="item-detail">“{item.specialRequest}”</span>}
                         {item.status === 'SENT' && <span className="item-detail">Sent to kitchen</span>}
                         {item.movedFrom && <span className="item-tag">{item.movedFrom}</span>}
+                        {highlighted && notes.has(item.orderItemId) && (
+                          <span className="item-tag">{notes.get(item.orderItemId)}</span>
+                        )}
                       </span>
                       <span className="item-price">{formatCents(item.lineTotalCents)}</span>
                     </>
