@@ -233,7 +233,7 @@ export default function ShiftScreen({ refreshKey = 0, onUndoStateChange, setSnac
               <p className="report-panel-subtitle">Totalled over the menu tree</p>
               {report !== null && report.categoryTotals.length === 0 ? (
                 <p className="report-empty-note">
-                  Category totals appear once the menu tree is wired up.
+                  No sales by category yet.
                 </p>
               ) : (
                 <div className="category-list">
