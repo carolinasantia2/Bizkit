@@ -4,7 +4,11 @@ import Snackbar from './components/Snackbar.jsx'
 import EmptyTab from './components/EmptyTab.jsx'
 import FloorPlan from './features/floor/FloorPlan.jsx'
 import OrderScreen from './features/order/OrderScreen.jsx'
+import ShiftScreen from './features/shift/ShiftScreen.jsx'
+import NewCheckDialog from './features/order/NewCheckDialog.jsx'
+import { orderApi } from './features/order/orderApi.js'
 import { api } from './api/client.js'
+import { getUndoState, postUndo, postUndoSkip } from './features/shift/shiftApi.js'
 
 // The four tabs from the wireframes (Tables, Order, Checks, Shift). Checks is
 // out of scope for this version, so it is shown disabled with the reason, like
@@ -34,16 +38,31 @@ export default function App() {
   const [apiStatus, setApiStatus] = useState('checking')
   const [apiStatusDetail, setApiStatusDetail] = useState('')
   const [snackbar, setSnackbar] = useState(null)
-  // The TopBar's Undo button. Every change returns the new UndoState, so screens
-  // pass it up here. Pressing Undo is wired in #19.
+  // The TopBar's Undo button. Loaded from GET /undo on mount; every ChangeResult
+  // also returns a new UndoState, so screens pass it up via showResult or
+  // onUndoStateChange.
   const [undo, setUndo] = useState(undefined)
+  // Bumped after every undo so FloorPlan, OrderScreen and ShiftScreen re-fetch
+  // their data with the checks the undo returned.
+  const [floorRefreshKey, setFloorRefreshKey] = useState(0)
+  // "New check" on a table: { tableId, tableNumber } while the dialog is open.
+  const [newCheckFor, setNewCheckFor] = useState(null)
+  const [openingCheck, setOpeningCheck] = useState(false)
 
   const dismissSnackbar = useCallback(() => setSnackbar(null), [])
 
-  const showResult = useCallback((message, undoState) => {
-    if (message) setSnackbar({ message, tone: 'info' })
-    if (undoState) setUndo(undoState)
+  const refreshUndo = useCallback(() => {
+    getUndoState().then(setUndo).catch(() => {})
   }, [])
+
+  // A change that can be undone also offers Undo in its snackbar (wireframe 1.4).
+  // Send and payments can't be undone, so their callers pass undoable = false.
+  // The button's own state always comes from GET /undo, which knows when the
+  // top entry is blocked.
+  const showResult = useCallback((message, undoState, undoable = true) => {
+    if (message) setSnackbar({ message, tone: 'info', undoable: undoable && Boolean(undoState?.canUndo) })
+    refreshUndo()
+  }, [refreshUndo])
 
   const showError = useCallback((error) => setSnackbar({ message: error.message, tone: 'error' }), [])
 
@@ -68,6 +87,40 @@ export default function App() {
       cancelled = true
     }
   }, [])
+
+  // Load the initial undo state so the button shows the right label even if
+  // the page is refreshed mid-session. Floor/order actions update it via
+  // showResult; undo actions update it directly below.
+  useEffect(() => {
+    getUndoState().then(setUndo).catch(() => {})
+  }, [])
+
+  // Undo: reverse the top stack entry, refresh all floor/shift screens with
+  // the returned checks, and re-fetch undo state on any error (the entry may
+  // have been discarded by the backend).
+  const handleUndo = useCallback(async () => {
+    try {
+      const result = await postUndo()
+      setSnackbar({ message: result.message, tone: 'info' })
+      setFloorRefreshKey((k) => k + 1)
+      refreshUndo()
+    } catch (error) {
+      setSnackbar({ message: error.message, tone: 'error' })
+      refreshUndo()
+    }
+  }, [refreshUndo])
+
+  // Skip: discard a blocked entry without reversing anything, then re-fetch
+  // undo state on error so the button doesn't get stuck.
+  const handleSkip = useCallback(async () => {
+    try {
+      await postUndoSkip()
+      refreshUndo()
+    } catch (error) {
+      setSnackbar({ message: error.message, tone: 'error' })
+      refreshUndo()
+    }
+  }, [refreshUndo])
 
   const openOrder = useCallback((tableId, checkId, highlight = null) => {
     setOrder((previous) => ({ tableId, checkId, highlight, key: previous.key + 1 }))
@@ -96,6 +149,23 @@ export default function App() {
     if (from) openOrder(from.fromTableId, from.fromCheckId)
   }, [moving, openOrder])
 
+  const startNewCheck = useCallback((tableId, tableNumber) => setNewCheckFor({ tableId, tableNumber }), [])
+
+  async function openNewCheck(guestCount) {
+    const { tableId } = newCheckFor
+    setOpeningCheck(true)
+    try {
+      const result = await orderApi.openCheck(tableId, guestCount)
+      setNewCheckFor(null)
+      showResult(result.message, result.undo)
+      openOrder(tableId, result.checks[0]?.checkId ?? null)
+    } catch (error) {
+      showError(error)
+    } finally {
+      setOpeningCheck(false)
+    }
+  }
+
   function changeTab(tabId) {
     if (moving && tabId !== 'tables') setMoving(null)
     setActiveTab(tabId)
@@ -108,9 +178,11 @@ export default function App() {
     screen = (
       <FloorPlan
         moving={moving}
+        refreshKey={floorRefreshKey}
         onOpenOrder={openOrder}
         onMoved={finishMove}
         onCancelMove={cancelMove}
+        onNewCheck={startNewCheck}
         onError={showError}
       />
     )
@@ -121,11 +193,22 @@ export default function App() {
         tableId={order.tableId}
         checkId={order.checkId}
         highlight={order.highlight}
+        refreshKey={floorRefreshKey}
         onActiveCheck={setServerName}
         onStartMove={startMove}
         onResult={showResult}
         onError={showError}
         onBackToTables={() => setActiveTab('tables')}
+        onNewCheck={startNewCheck}
+      />
+    )
+  } else if (current.id === 'shift') {
+    screen = (
+      <ShiftScreen
+        refreshKey={floorRefreshKey}
+        onUndoStateChange={refreshUndo}
+        setSnackbar={setSnackbar}
+        onTabChange={changeTab}
       />
     )
   } else {
@@ -141,6 +224,8 @@ export default function App() {
         apiStatus={apiStatus}
         apiStatusDetail={apiStatusDetail}
         undo={undo}
+        onUndo={handleUndo}
+        onSkip={handleSkip}
         serverName={activeTab === 'order' ? serverName : null}
       />
 
@@ -151,9 +236,23 @@ export default function App() {
       <Snackbar
         message={snackbar?.message}
         tone={snackbar?.tone}
+        actionLabel={snackbar?.undoable ? 'Undo' : undefined}
+        onAction={() => {
+          setSnackbar(null)
+          handleUndo()
+        }}
         onDismiss={dismissSnackbar}
         duration={snackbar?.tone === 'error' ? null : 4000}
       />
+
+      {newCheckFor && (
+        <NewCheckDialog
+          tableNumber={newCheckFor.tableNumber}
+          busy={openingCheck}
+          onConfirm={openNewCheck}
+          onCancel={() => setNewCheckFor(null)}
+        />
+      )}
     </div>
   )
 }

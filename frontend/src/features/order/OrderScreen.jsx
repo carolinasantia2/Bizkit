@@ -1,21 +1,24 @@
 import { useEffect, useState } from 'react'
 import CheckPanel from '../floor/CheckPanel.jsx'
 import PayPanel from '../floor/PayPanel.jsx'
-import { ChecksOnTablePanel, LockedPanel, MenuPlaceholder, SelectionPanel } from '../floor/ActionPanels.jsx'
+import { ChecksOnTablePanel, LockedPanel, SelectionPanel } from '../floor/ActionPanels.jsx'
 import { RULE_TEXT, floorApi, formatCents, isPartlyPaid, itemsOf, plural } from '../floor/floorApi.js'
+import MenuPanel from './MenuPanel.jsx'
+import { orderApi } from './orderApi.js'
+import './order.css'
 
 /**
  * The Order tab: the check on the left, and a right side that changes with
  * what the server is doing (wireframes 1.2 to 1.4 and 2.1 to 2.7):
  *
- *   menu    the menu browser (Carolina, #17); MenuPlaceholder until then
+ *   menu    the menu browser and add-on panel (1.2 to 1.4, #17)
  *   select  "2 items selected": move to a course or table, or split (2.1)
  *   locked  "Change items", disabled because the check has a payment (2.7)
  *   pay     "Pay Check 1" with the open-checks warning (2.6)
  *   split   the original and the new check side by side, plus the table's checks (2.5)
  *
- * This frame and the floor panels are Tolu's (#18); the menu panel plugs into
- * the right side in "menu" mode.
+ * Under the check: Hold keeps new items held and goes back to Tables, Stay
+ * sends them and stays here, Send sends them and goes back to Tables (1.2).
  */
 export default function OrderScreen({
   tableId,
@@ -27,6 +30,7 @@ export default function OrderScreen({
   onResult,
   onError,
   onBackToTables,
+  onNewCheck,
 }) {
   const [checks, setChecks] = useState(null)
   const [activeId, setActiveId] = useState(checkId)
@@ -34,6 +38,8 @@ export default function OrderScreen({
   const [selected, setSelected] = useState(new Set())
   const [pairId, setPairId] = useState(null)
   const [highlightIds, setHighlightIds] = useState(highlight ? new Set(highlight) : new Set())
+  // Short labels under highlighted items, such as "Just added" (1.4).
+  const [notes, setNotes] = useState(new Map())
   const [busy, setBusy] = useState(false)
   const [reloads, setReloads] = useState(0)
 
@@ -97,6 +103,7 @@ export default function OrderScreen({
     setActiveId(id)
     setSelected(new Set())
     setHighlightIds(new Set())
+    setNotes(new Map())
     if (mode === 'select' || mode === 'locked') setMode('menu')
   }
 
@@ -109,12 +116,15 @@ export default function OrderScreen({
     })
   }
 
-  /** Runs one change and reloads. Returns the response, or null if it failed. */
-  async function run(change) {
+  /**
+   * Runs one change and reloads. Returns the response, or null if it failed.
+   * undoable: false for a change Undo can't reverse (Send), so its snackbar offers no Undo.
+   */
+  async function run(change, { undoable = true } = {}) {
     setBusy(true)
     try {
       const result = await change()
-      if (result?.message) onResult(result.message, result.undo)
+      if (result?.message) onResult(result.message, result.undo, undoable)
       return result
     } catch (error) {
       onError(error)
@@ -160,7 +170,8 @@ export default function OrderScreen({
 
   async function pay(payment) {
     const label = active.checkLabel
-    const result = await run(() => floorApi.pay(active.checkId, payment))
+    // Payments aren't undoable (api.md), so no snackbar offers Undo for them.
+    const result = await run(() => floorApi.pay(active.checkId, payment), { undoable: false })
     if (!result) return
     // The change to hand back comes from the server, the source of truth.
     const change = result.payment?.changeDueCents > 0 ? ` · Change due ${formatCents(result.payment.changeDueCents)}` : ''
@@ -168,16 +179,35 @@ export default function OrderScreen({
       onResult(
         `${label} paid · moved to today's paid checks${change}${result.warning ? `. ${result.warning.message}` : ''}`,
         result.undo,
+        false,
       )
       changeMode('menu')
       setActiveId(others[0]?.checkId ?? null)
     } else if (change) {
-      onResult(`${result.message}${change}`, result.undo)
+      onResult(`${result.message}${change}`, result.undo, false)
     }
   }
 
+  /** Adds the picked item, highlights it as "Just added", and reports whether it worked. */
+  async function addItem(choice) {
+    const before = new Set(itemsOf(active).map((item) => item.orderItemId))
+    const result = await run(() => orderApi.addItem(active.checkId, choice))
+    if (!result) return false
+    const updated = result.checks.find((check) => check.checkId === active.checkId)
+    const added = updated ? itemsOf(updated).filter((item) => !before.has(item.orderItemId)) : []
+    setHighlightIds(new Set(added.map((item) => item.orderItemId)))
+    setNotes(new Map(added.map((item) => [item.orderItemId, 'Just added'])))
+    return true
+  }
+
   async function removeItem(item) {
-    await run(() => floorApi.removeItem(active.checkId, item.orderItemId))
+    await run(() => orderApi.removeItem(active.checkId, item.orderItemId))
+  }
+
+  /** Sends every held item; Send also goes back to Tables, Stay doesn't. */
+  async function send(backToTables) {
+    const result = await run(() => orderApi.send(active.checkId), { undoable: false })
+    if (result && backToTables) onBackToTables()
   }
 
   const moreMenu = [
@@ -186,6 +216,8 @@ export default function OrderScreen({
   ]
 
   const badge = locked ? 'Partly paid' : checks.length > 1 ? active.checkLabel : '1 check'
+  const heldCount = itemsOf(active).filter((item) => item.status === 'HELD').length
+  const newCheck = onNewCheck ? () => onNewCheck(tableId, active.tableNumber) : undefined
 
   // ---------- split view (2.5): two checks side by side ----------
   if (mode === 'split' && pair) {
@@ -221,6 +253,7 @@ export default function OrderScreen({
             checks={checks}
             activeCheckId={pair.checkId}
             onPick={(id) => (id === active.checkId ? changeMode('menu') : setPairId(id))}
+            onNewCheck={newCheck}
           />
         </aside>
       </div>
@@ -258,7 +291,7 @@ export default function OrderScreen({
       />
     )
   } else {
-    side = <MenuPlaceholder />
+    side = <MenuPanel courses={active.courses} busy={busy} onAdd={addItem} onError={onError} />
   }
 
   let buttons
@@ -267,6 +300,50 @@ export default function OrderScreen({
       <button type="button" className="button button-block" onClick={() => changeMode('menu')}>
         Done selecting
       </button>
+    )
+  } else if (mode === 'menu') {
+    // Adding and sending stay open on a part-paid check (section 6); only Pay changes.
+    const sendReason = heldCount === 0 ? 'No held items to send' : undefined
+    buttons = (
+      <div className="order-buttons">
+        <div className="button-trio">
+          <button
+            type="button"
+            className="button"
+            title="Keep new items held and go back to Tables"
+            disabled={busy}
+            onClick={onBackToTables}
+          >
+            Hold
+          </button>
+          <button
+            type="button"
+            className="button"
+            title={sendReason ?? 'Send held items to the kitchen and stay on this check'}
+            disabled={busy || heldCount === 0}
+            onClick={() => send(false)}
+          >
+            Stay
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            title={sendReason ?? 'Send held items to the kitchen and go back to Tables'}
+            disabled={busy || heldCount === 0}
+            onClick={() => send(true)}
+          >
+            Send
+          </button>
+        </div>
+        <button
+          type="button"
+          className="button button-primary button-block"
+          disabled={busy || active.balanceCents === 0}
+          onClick={() => changeMode('pay')}
+        >
+          {locked ? `Pay ${formatCents(active.balanceCents)}` : 'Pay'}
+        </button>
+      </div>
     )
   } else if (locked) {
     buttons = (
@@ -302,13 +379,14 @@ export default function OrderScreen({
         selecting={mode === 'select'}
         selectedIds={selected}
         highlightIds={highlightIds}
+        notes={notes}
         busy={busy}
         menu={moreMenu}
         onToggleItem={toggleItem}
         onSwitchCheck={checks.length > 1 ? switchCheck : undefined}
-        // Wireframe 2.7 shows the remove buttons disabled on a locked check. Removing
-        // held items on a normal check is part of the order screen (1.4, #17).
-        onRemove={locked && mode !== 'select' ? removeItem : undefined}
+        // Held items can be removed (1.4). Sent items, and every item on a part-paid
+        // check (2.7), show the button disabled with the reason.
+        onRemove={mode !== 'select' ? removeItem : undefined}
       >
         {buttons}
       </CheckPanel>

@@ -222,8 +222,7 @@ export default function FloorPlan({ moving, refreshKey = 0, onOpenOrder, onMoved
                   type="button"
                   className="button button-block"
                   disabled={!onNewCheck}
-                  title={onNewCheck ? undefined : 'Opening a check comes with the order endpoints (#14).'}
-                  onClick={() => onNewCheck?.(selectedTable.tableId)}
+                  onClick={() => onNewCheck?.(selectedTable.tableId, selectedTable.tableNumber)}
                 >
                   New check
                 </button>
