@@ -42,24 +42,24 @@ export default function App() {
   // also returns a new UndoState, so screens pass it up via showResult or
   // onUndoStateChange.
   const [undo, setUndo] = useState(undefined)
-  // Bumped after an undo, so the Tables and Order screens reload their checks.
+  // Bumped after every undo so FloorPlan, OrderScreen and ShiftScreen re-fetch
+  // their data with the checks the undo returned.
   const [floorRefreshKey, setFloorRefreshKey] = useState(0)
   // "New check" on a table: { tableId, tableNumber } while the dialog is open.
   const [newCheckFor, setNewCheckFor] = useState(null)
   const [openingCheck, setOpeningCheck] = useState(false)
-  // Bumped after every undo so FloorPlan, OrderScreen and ShiftScreen re-fetch
-  // their data with the checks the undo returned.
-  const [floorRefreshKey, setFloorRefreshKey] = useState(0)
 
   const dismissSnackbar = useCallback(() => setSnackbar(null), [])
 
-  // A change that can be undone also offers Undo in its snackbar (wireframe 1.4).
-  // Send can't be undone, so its caller passes undoable = false.
   const refreshUndo = useCallback(() => {
     getUndoState().then(setUndo).catch(() => {})
   }, [])
 
-  const showResult = useCallback((message, undoable = true) => {
+  // A change that can be undone also offers Undo in its snackbar (wireframe 1.4).
+  // Send and payments can't be undone, so their callers pass undoable = false.
+  // The button's own state always comes from GET /undo, which knows when the
+  // top entry is blocked.
+  const showResult = useCallback((message, undoState, undoable = true) => {
     if (message) setSnackbar({ message, tone: 'info', undoable: undoable && Boolean(undoState?.canUndo) })
     refreshUndo()
   }, [refreshUndo])
@@ -199,6 +199,7 @@ export default function App() {
         onResult={showResult}
         onError={showError}
         onBackToTables={() => setActiveTab('tables')}
+        onNewCheck={startNewCheck}
       />
     )
   } else if (current.id === 'shift') {
