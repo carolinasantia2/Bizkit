@@ -4,9 +4,11 @@ import Snackbar from './components/Snackbar.jsx'
 import EmptyTab from './components/EmptyTab.jsx'
 import FloorPlan from './features/floor/FloorPlan.jsx'
 import OrderScreen from './features/order/OrderScreen.jsx'
+import ShiftScreen from './features/shift/ShiftScreen.jsx'
 import NewCheckDialog from './features/order/NewCheckDialog.jsx'
 import { orderApi } from './features/order/orderApi.js'
 import { api } from './api/client.js'
+import { getUndoState, postUndo, postUndoSkip } from './features/shift/shiftApi.js'
 
 // The four tabs from the wireframes (Tables, Order, Checks, Shift). Checks is
 // out of scope for this version, so it is shown disabled with the reason, like
@@ -36,23 +38,31 @@ export default function App() {
   const [apiStatus, setApiStatus] = useState('checking')
   const [apiStatusDetail, setApiStatusDetail] = useState('')
   const [snackbar, setSnackbar] = useState(null)
-  // The TopBar's Undo button. Every change returns the new UndoState, so screens
-  // pass it up here.
+  // The TopBar's Undo button. Loaded from GET /undo on mount; every ChangeResult
+  // also returns a new UndoState, so screens pass it up via showResult or
+  // onUndoStateChange.
   const [undo, setUndo] = useState(undefined)
   // Bumped after an undo, so the Tables and Order screens reload their checks.
   const [floorRefreshKey, setFloorRefreshKey] = useState(0)
   // "New check" on a table: { tableId, tableNumber } while the dialog is open.
   const [newCheckFor, setNewCheckFor] = useState(null)
   const [openingCheck, setOpeningCheck] = useState(false)
+  // Bumped after every undo so FloorPlan, OrderScreen and ShiftScreen re-fetch
+  // their data with the checks the undo returned.
+  const [floorRefreshKey, setFloorRefreshKey] = useState(0)
 
   const dismissSnackbar = useCallback(() => setSnackbar(null), [])
 
   // A change that can be undone also offers Undo in its snackbar (wireframe 1.4).
   // Send can't be undone, so its caller passes undoable = false.
-  const showResult = useCallback((message, undoState, undoable = true) => {
-    if (message) setSnackbar({ message, tone: 'info', undoable: undoable && Boolean(undoState?.canUndo) })
-    if (undoState) setUndo(undoState)
+  const refreshUndo = useCallback(() => {
+    getUndoState().then(setUndo).catch(() => {})
   }, [])
+
+  const showResult = useCallback((message, undoable = true) => {
+    if (message) setSnackbar({ message, tone: 'info', undoable: undoable && Boolean(undoState?.canUndo) })
+    refreshUndo()
+  }, [refreshUndo])
 
   const showError = useCallback((error) => setSnackbar({ message: error.message, tone: 'error' }), [])
 
@@ -78,23 +88,39 @@ export default function App() {
     }
   }, [])
 
-  // Undo from the top bar or the snackbar: POST /undo reverses the newest entry.
-  // On an error the entry may have been discarded, so the state is reloaded.
+  // Load the initial undo state so the button shows the right label even if
+  // the page is refreshed mid-session. Floor/order actions update it via
+  // showResult; undo actions update it directly below.
+  useEffect(() => {
+    getUndoState().then(setUndo).catch(() => {})
+  }, [])
+
+  // Undo: reverse the top stack entry, refresh all floor/shift screens with
+  // the returned checks, and re-fetch undo state on any error (the entry may
+  // have been discarded by the backend).
   const handleUndo = useCallback(async () => {
     try {
-      const result = await api.post('/undo')
+      const result = await postUndo()
       setSnackbar({ message: result.message, tone: 'info' })
-      setUndo(result.undo)
+      setFloorRefreshKey((k) => k + 1)
+      refreshUndo()
     } catch (error) {
       setSnackbar({ message: error.message, tone: 'error' })
-      api
-        .get('/undo')
-        .then(setUndo)
-        .catch(() => {})
-    } finally {
-      setFloorRefreshKey((count) => count + 1)
+      refreshUndo()
     }
-  }, [])
+  }, [refreshUndo])
+
+  // Skip: discard a blocked entry without reversing anything, then re-fetch
+  // undo state on error so the button doesn't get stuck.
+  const handleSkip = useCallback(async () => {
+    try {
+      await postUndoSkip()
+      refreshUndo()
+    } catch (error) {
+      setSnackbar({ message: error.message, tone: 'error' })
+      refreshUndo()
+    }
+  }, [refreshUndo])
 
   const openOrder = useCallback((tableId, checkId, highlight = null) => {
     setOrder((previous) => ({ tableId, checkId, highlight, key: previous.key + 1 }))
@@ -173,7 +199,15 @@ export default function App() {
         onResult={showResult}
         onError={showError}
         onBackToTables={() => setActiveTab('tables')}
-        onNewCheck={startNewCheck}
+      />
+    )
+  } else if (current.id === 'shift') {
+    screen = (
+      <ShiftScreen
+        refreshKey={floorRefreshKey}
+        onUndoStateChange={refreshUndo}
+        setSnackbar={setSnackbar}
+        onTabChange={changeTab}
       />
     )
   } else {
@@ -190,6 +224,7 @@ export default function App() {
         apiStatusDetail={apiStatusDetail}
         undo={undo}
         onUndo={handleUndo}
+        onSkip={handleSkip}
         serverName={activeTab === 'order' ? serverName : null}
       />
 

@@ -1,0 +1,366 @@
+/*
+  Close Shift screen (wireframes 3.1 to 3.3). Only tokens.css variables.
+  The screen lives inside .app-main, which already applies padding and
+  flex layout, so we don't need a full-bleed grid here.
+*/
+
+/* ---------- shared ---------- */
+
+.shift-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 1200px;
+}
+
+.shift-loading {
+  font-size: var(--text-14);
+  color: var(--text-secondary);
+}
+
+/* ---------- summary view: header ---------- */
+
+.shift-title {
+  font-size: var(--text-24);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.shift-subhead {
+  font-size: var(--text-14);
+  color: var(--text-secondary);
+}
+
+/* ---------- summary view: stat cards (3.1) ---------- */
+
+.shift-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.stat-label {
+  font-size: var(--text-14);
+  color: var(--text-secondary);
+}
+
+.stat-value {
+  font-size: var(--text-24);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+/* ---------- summary view: check lists (3.1) ---------- */
+
+.shift-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  min-height: 200px;
+}
+
+.list-panel-title {
+  font-size: var(--text-16);
+  font-weight: var(--weight-semibold);
+}
+
+.list-panel-empty {
+  font-size: var(--text-14);
+  color: var(--text-secondary);
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-row {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-1) 0;
+  font-size: var(--text-14);
+  border-bottom: 1px solid var(--border);
+}
+
+.check-row:last-child {
+  border-bottom: 0;
+}
+
+/* ---------- summary view: close button row ---------- */
+
+.shift-close-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---------- carry-over dialog content (3.2) ---------- */
+
+.carry-over-list {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  gap: 0;
+}
+
+.carry-over-row {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-1) 0;
+  font-size: var(--text-14);
+  border-bottom: 1px solid var(--border);
+}
+
+.carry-over-row:last-child {
+  border-bottom: 0;
+}
+
+/* ---------- report view: banner (3.3) ---------- */
+
+.shift-banner {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-14);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+}
+
+/* ---------- report view: layout (3.3) ---------- */
+
+.report-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.report-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.report-items-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.report-panel-title {
+  font-size: var(--text-20);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.report-controls {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* ---------- report view: segmented controls ---------- */
+
+.shift-segmented {
+  display: flex;
+  gap: 0;
+}
+
+.shift-segment {
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-14);
+  font-weight: var(--weight-medium);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+.shift-segment:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.shift-segment:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-left: 0;
+}
+
+.shift-segment:only-child {
+  border-radius: var(--radius-md);
+  border-left: 1px solid var(--border-strong);
+}
+
+.shift-segment[aria-pressed="true"] {
+  background: var(--gray-100);
+  border-color: var(--gray-800);
+  font-weight: var(--weight-semibold);
+  position: relative;
+  z-index: 1;
+}
+
+.shift-segment:hover:not([aria-pressed="true"]) {
+  background: var(--surface-sunken);
+}
+
+/* ---------- report view: items table ---------- */
+
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-14);
+}
+
+.report-table th {
+  padding: var(--space-half) var(--space-1);
+  text-align: left;
+  font-size: var(--text-12);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.report-table th:not(:first-child),
+.report-table td:not(:first-child) {
+  text-align: right;
+}
+
+.report-table td {
+  padding: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.report-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.report-rank {
+  color: var(--text-secondary);
+}
+
+/* ---------- report view: right column ---------- */
+
+.report-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.report-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.report-panel-subtitle {
+  font-size: var(--text-12);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+
+.report-empty-note {
+  font-size: var(--text-12);
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.category-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.category-row {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-1) 0;
+  font-size: var(--text-14);
+  border-bottom: 1px solid var(--border);
+}
+
+.category-row:last-child {
+  border-bottom: 0;
+}
+
+/* ---------- report view: sort timing table ---------- */
+
+.timing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-12);
+}
+
+.timing-table th {
+  padding: var(--space-half) var(--space-1);
+  text-align: left;
+  font-size: var(--text-12);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.timing-table th:not(:first-child),
+.timing-table td:not(:first-child) {
+  text-align: right;
+}
+
+.timing-table td {
+  padding: var(--space-half) var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.timing-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ---------- report view: action buttons ---------- */
+
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.button[aria-disabled="true"] {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
