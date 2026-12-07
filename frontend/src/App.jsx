@@ -5,20 +5,17 @@ import EmptyTab from './components/EmptyTab.jsx'
 import FloorPlan from './features/floor/FloorPlan.jsx'
 import OrderScreen from './features/order/OrderScreen.jsx'
 import ShiftScreen from './features/shift/ShiftScreen.jsx'
+import NewCheckDialog from './features/order/NewCheckDialog.jsx'
+import { orderApi } from './features/order/orderApi.js'
 import { api } from './api/client.js'
 import { getUndoState, postUndo, postUndoSkip } from './features/shift/shiftApi.js'
 
-// The four tabs from the wireframes (Tables, Order, Checks, Shift). Checks is
-// out of scope for this version, so it is shown disabled with the reason, like
-// the other out-of-scope features (docs/api.md section 6).
+// The tabs from the wireframes. The wireframes also show a Checks tab (all
+// checks across tables), but no frame defines it and it is out of scope, so it
+// is left out: checks are reached through their table, paid ones through Shift.
 const TABS = [
   { id: 'tables', label: 'Tables' },
   { id: 'order', label: 'Order' },
-  {
-    id: 'checks',
-    label: 'Checks',
-    disabledReason: 'All checks across tables: planned for a future version.',
-  },
   {
     id: 'shift',
     label: 'Shift',
@@ -43,6 +40,9 @@ export default function App() {
   // Bumped after every undo so FloorPlan, OrderScreen and ShiftScreen re-fetch
   // their data with the checks the undo returned.
   const [floorRefreshKey, setFloorRefreshKey] = useState(0)
+  // "New check" on a table: { tableId, tableNumber } while the dialog is open.
+  const [newCheckFor, setNewCheckFor] = useState(null)
+  const [openingCheck, setOpeningCheck] = useState(false)
 
   const dismissSnackbar = useCallback(() => setSnackbar(null), [])
 
@@ -50,8 +50,12 @@ export default function App() {
     getUndoState().then(setUndo).catch(() => {})
   }, [])
 
-  const showResult = useCallback((message) => {
-    if (message) setSnackbar({ message, tone: 'info' })
+  // A change that can be undone also offers Undo in its snackbar (wireframe 1.4).
+  // Send and payments can't be undone, so their callers pass undoable = false.
+  // The button's own state always comes from GET /undo, which knows when the
+  // top entry is blocked.
+  const showResult = useCallback((message, undoState, undoable = true) => {
+    if (message) setSnackbar({ message, tone: 'info', undoable: undoable && Boolean(undoState?.canUndo) })
     refreshUndo()
   }, [refreshUndo])
 
@@ -140,6 +144,23 @@ export default function App() {
     if (from) openOrder(from.fromTableId, from.fromCheckId)
   }, [moving, openOrder])
 
+  const startNewCheck = useCallback((tableId, tableNumber) => setNewCheckFor({ tableId, tableNumber }), [])
+
+  async function openNewCheck(guestCount) {
+    const { tableId } = newCheckFor
+    setOpeningCheck(true)
+    try {
+      const result = await orderApi.openCheck(tableId, guestCount)
+      setNewCheckFor(null)
+      showResult(result.message, result.undo)
+      openOrder(tableId, result.checks[0]?.checkId ?? null)
+    } catch (error) {
+      showError(error)
+    } finally {
+      setOpeningCheck(false)
+    }
+  }
+
   function changeTab(tabId) {
     if (moving && tabId !== 'tables') setMoving(null)
     setActiveTab(tabId)
@@ -156,6 +177,7 @@ export default function App() {
         onOpenOrder={openOrder}
         onMoved={finishMove}
         onCancelMove={cancelMove}
+        onNewCheck={startNewCheck}
         onError={showError}
       />
     )
@@ -172,6 +194,7 @@ export default function App() {
         onResult={showResult}
         onError={showError}
         onBackToTables={() => setActiveTab('tables')}
+        onNewCheck={startNewCheck}
       />
     )
   } else if (current.id === 'shift') {
@@ -208,9 +231,23 @@ export default function App() {
       <Snackbar
         message={snackbar?.message}
         tone={snackbar?.tone}
+        actionLabel={snackbar?.undoable ? 'Undo' : undefined}
+        onAction={() => {
+          setSnackbar(null)
+          handleUndo()
+        }}
         onDismiss={dismissSnackbar}
         duration={snackbar?.tone === 'error' ? null : 4000}
       />
+
+      {newCheckFor && (
+        <NewCheckDialog
+          tableNumber={newCheckFor.tableNumber}
+          busy={openingCheck}
+          onConfirm={openNewCheck}
+          onCancel={() => setNewCheckFor(null)}
+        />
+      )}
     </div>
   )
 }

@@ -25,9 +25,6 @@ export const floorApi = {
 
   /** ChangeResult plus payment and warning. */
   pay: (checkId, payment) => api.post(`/checks/${checkId}/payments`, payment),
-
-  /** Order endpoint (Carolina, #14): removes a held item. */
-  removeItem: (checkId, orderItemId) => api.delete(`/checks/${checkId}/items/${orderItemId}`),
 }
 
 /** Formats integer cents for display only, e.g. 1350 -> "$13.50". */
