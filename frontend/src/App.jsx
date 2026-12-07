@@ -10,17 +10,12 @@ import { orderApi } from './features/order/orderApi.js'
 import { api } from './api/client.js'
 import { getUndoState, postUndo, postUndoSkip } from './features/shift/shiftApi.js'
 
-// The four tabs from the wireframes (Tables, Order, Checks, Shift). Checks is
-// out of scope for this version, so it is shown disabled with the reason, like
-// the other out-of-scope features (docs/api.md section 6).
+// The tabs from the wireframes. The wireframes also show a Checks tab (all
+// checks across tables), but no frame defines it and it is out of scope, so it
+// is left out: checks are reached through their table, paid ones through Shift.
 const TABS = [
   { id: 'tables', label: 'Tables' },
   { id: 'order', label: 'Order' },
-  {
-    id: 'checks',
-    label: 'Checks',
-    disabledReason: 'All checks across tables: planned for a future version.',
-  },
   {
     id: 'shift',
     label: 'Shift',
