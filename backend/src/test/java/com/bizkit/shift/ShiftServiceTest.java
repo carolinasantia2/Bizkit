@@ -21,6 +21,7 @@ import com.bizkit.shift.ShiftDtos.ShiftReportResponse;
 import com.bizkit.shift.ShiftDtos.ShiftSummaryResponse;
 import com.bizkit.undo.UndoAction;
 import com.bizkit.undo.UndoManager;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -351,16 +352,21 @@ class ShiftServiceTest {
 
         @Test
         void futureShift_closeTimeIsOpenedAtPlusOneMinute() {
-            // openedAt = 2026-12-04 09:00 is ahead of today's clock; closeTime must be
+            // A shift opened ahead of today's clock (as demo data can be); closeTime must be
             // openedAt + 1 min so CK_SHIFT_closedAt_after_openedAt is never violated.
+            // The date is relative to today, so the test passes on any day it runs.
+            LocalDateTime openedAt = LocalDate.now().plusDays(2).atTime(9, 0);
+            repo.currentShiftOpenedAt = openedAt;
             service.close(new ShiftCloseRequest(true, 1, "Dinner"));
-            assertEquals(FakeShiftRepository.DAY.atTime(9, 1), repo.closedAtTime);
+            assertEquals(openedAt.plusMinutes(1), repo.closedAtTime);
         }
 
         @Test
         void futurePayments_closeTimeIsPaidAtPlusOneMinute() {
-            // A payment at 11:00 on the future date beats openedAt + 1 min; closeTime must be 11:01.
-            LocalDateTime paidAt = FakeShiftRepository.DAY.atTime(11, 0);
+            // A payment at 11:00 on a future date beats openedAt + 1 min; closeTime must be 11:01.
+            LocalDateTime openedAt = LocalDate.now().plusDays(2).atTime(9, 0);
+            repo.currentShiftOpenedAt = openedAt;
+            LocalDateTime paidAt = openedAt.withHour(11);
             repo.paidAtTimes.add(paidAt);
             service.close(new ShiftCloseRequest(true, 1, "Dinner"));
             assertEquals(paidAt.plusMinutes(1), repo.closedAtTime);

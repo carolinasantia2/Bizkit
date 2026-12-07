@@ -289,6 +289,250 @@ CREATE TABLE dbo.ADD_ON (
 GO
 
 -- ==================================================================
+-- Source: database/src/tables/03_checks_orders/GuestCheck.sql
+-- ==================================================================
+-- GUEST_CHECK: one bill on a table. Named GUEST_CHECK because CHECK is a
+-- reserved word in SQL. A table can hold several checks, and a check can
+-- move between tables (tableId is updated when it does).
+-- checkStatus is stored on purpose (see the denormalization table in the
+-- design doc): O open, P paid, C closed (emptied by a move, or undone).
+-- Level 4: points to DINING_TABLE, SERVER and SHIFT.
+CREATE TABLE dbo.GUEST_CHECK (
+    checkId       INT IDENTITY(1,1) NOT NULL,
+    tableId       INT               NOT NULL,
+    serverId      INT               NOT NULL,
+    openedShiftId INT               NOT NULL,
+    guestCount    INT               NOT NULL,
+    checkStatus   CHAR(1)           NOT NULL CONSTRAINT DF_GUEST_CHECK_checkStatus DEFAULT ('O'),
+    openedAt      DATETIME          NOT NULL,
+    closedAt      DATETIME          NULL,
+
+    CONSTRAINT PK_GUEST_CHECK PRIMARY KEY (checkId),
+    CONSTRAINT FK_GUEST_CHECK_DINING_TABLE
+        FOREIGN KEY (tableId) REFERENCES dbo.DINING_TABLE (tableId),
+    CONSTRAINT FK_GUEST_CHECK_SERVER
+        FOREIGN KEY (serverId) REFERENCES dbo.SERVER (employeeId),
+    CONSTRAINT FK_GUEST_CHECK_SHIFT
+        FOREIGN KEY (openedShiftId) REFERENCES dbo.SHIFT (shiftId),
+    CONSTRAINT CK_GUEST_CHECK_guestCount CHECK (guestCount > 0),
+    CONSTRAINT CK_GUEST_CHECK_checkStatus CHECK (checkStatus IN ('O', 'P', 'C')),
+    -- An open check has no closing time; a paid or closed check has one.
+    CONSTRAINT CK_GUEST_CHECK_closedAt_matches_status CHECK (
+        (checkStatus = 'O' AND closedAt IS NULL)
+        OR (checkStatus IN ('P', 'C') AND closedAt IS NOT NULL)
+    ),
+    CONSTRAINT CK_GUEST_CHECK_closedAt_after_openedAt CHECK (closedAt IS NULL OR closedAt >= openedAt)
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/03_checks_orders/OrderItem.sql
+-- ==================================================================
+-- ORDER_ITEM: one line on a check (a menu item, in a course).
+-- unitPrice is the item's own price when ordered, copied from
+-- MENU_ITEM.basePrice so later menu changes don't affect past checks.
+-- Add-on prices are stored separately in ORDER_ITEM_ADD_ON; the API's
+-- unitPriceCents adds them together.
+-- positionInCourse is the 0-based position within its course on the check,
+-- the same number the List ADT uses; Undo puts items back by it.
+-- itemStatus: H held, S sent to the kitchen.
+-- Level 5: points to GUEST_CHECK, MENU_ITEM and COURSE.
+CREATE TABLE dbo.ORDER_ITEM (
+    orderItemId      INT IDENTITY(1,1) NOT NULL,
+    checkId          INT               NOT NULL,
+    menuItemId       INT               NOT NULL,
+    courseId         INT               NOT NULL,
+    quantity         INT               NOT NULL CONSTRAINT DF_ORDER_ITEM_quantity DEFAULT (1),
+    unitPrice        DECIMAL(8,2)      NOT NULL,
+    positionInCourse INT               NOT NULL,
+    itemStatus       CHAR(1)           NOT NULL CONSTRAINT DF_ORDER_ITEM_itemStatus DEFAULT ('H'),
+    specialRequest   VARCHAR(120)      NULL,
+    addedAt          DATETIME          NOT NULL,
+
+    CONSTRAINT PK_ORDER_ITEM PRIMARY KEY (orderItemId),
+    CONSTRAINT FK_ORDER_ITEM_GUEST_CHECK
+        FOREIGN KEY (checkId) REFERENCES dbo.GUEST_CHECK (checkId),
+    CONSTRAINT FK_ORDER_ITEM_MENU_ITEM
+        FOREIGN KEY (menuItemId) REFERENCES dbo.MENU_ITEM (entryId),
+    CONSTRAINT FK_ORDER_ITEM_COURSE
+        FOREIGN KEY (courseId) REFERENCES dbo.COURSE (courseId),
+    CONSTRAINT CK_ORDER_ITEM_quantity CHECK (quantity > 0),
+    CONSTRAINT CK_ORDER_ITEM_unitPrice CHECK (unitPrice >= 0),
+    CONSTRAINT CK_ORDER_ITEM_positionInCourse CHECK (positionInCourse >= 0),
+    CONSTRAINT CK_ORDER_ITEM_itemStatus CHECK (itemStatus IN ('H', 'S'))
+    -- No unique key on (checkId, courseId, positionInCourse): a multi-select
+    -- move renumbers positions one row at a time, which would briefly create
+    -- duplicates. tests/05_checks_orders_checks.sql checks the final state.
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/03_checks_orders/OrderItemAddOn.sql
+-- ==================================================================
+-- ORDER_ITEM_ADD_ON: which add-ons were chosen on an order line.
+-- Associative entity between ORDER_ITEM and ADD_ON, so its key is the two
+-- foreign keys together. addOnPrice is the add-on's price when ordered.
+-- That the add-on belongs to the line's menu item is checked by
+-- tests/05_checks_orders_checks.sql (a foreign key can't express it).
+-- Level 6: points to ORDER_ITEM and ADD_ON.
+CREATE TABLE dbo.ORDER_ITEM_ADD_ON (
+    orderItemId INT          NOT NULL,
+    addOnId     INT          NOT NULL,
+    addOnPrice  DECIMAL(8,2) NOT NULL,
+
+    CONSTRAINT PK_ORDER_ITEM_ADD_ON PRIMARY KEY (orderItemId, addOnId),
+    CONSTRAINT FK_ORDER_ITEM_ADD_ON_ORDER_ITEM
+        FOREIGN KEY (orderItemId) REFERENCES dbo.ORDER_ITEM (orderItemId),
+    CONSTRAINT FK_ORDER_ITEM_ADD_ON_ADD_ON
+        FOREIGN KEY (addOnId) REFERENCES dbo.ADD_ON (entryId),
+    CONSTRAINT CK_ORDER_ITEM_ADD_ON_addOnPrice CHECK (addOnPrice >= 0)
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/04_floor_operations/ItemTransfer.sql
+-- ==================================================================
+-- ITEM_TRANSFER: history of item moves between courses, checks and tables.
+-- One row per item per move. A course move has fromCheckId = toCheckId;
+-- a move to another table or a split changes the check (and the table is
+-- the target check's table). Undoing a move writes a reversing row, so the
+-- history stays complete. The "Merged from Table 2" tags come from here.
+-- Level 6: points to ORDER_ITEM, GUEST_CHECK (twice), COURSE (twice) and EMPLOYEE.
+CREATE TABLE dbo.ITEM_TRANSFER (
+    transferId    INT IDENTITY(1,1) NOT NULL,
+    orderItemId   INT               NOT NULL,
+    fromCheckId   INT               NOT NULL,
+    toCheckId     INT               NOT NULL,
+    fromCourseId  INT               NOT NULL,
+    toCourseId    INT               NOT NULL,
+    employeeId    INT               NOT NULL,
+    transferredAt DATETIME          NOT NULL,
+
+    CONSTRAINT PK_ITEM_TRANSFER PRIMARY KEY (transferId),
+    CONSTRAINT FK_ITEM_TRANSFER_ORDER_ITEM
+        FOREIGN KEY (orderItemId) REFERENCES dbo.ORDER_ITEM (orderItemId),
+    CONSTRAINT FK_ITEM_TRANSFER_from_check
+        FOREIGN KEY (fromCheckId) REFERENCES dbo.GUEST_CHECK (checkId),
+    CONSTRAINT FK_ITEM_TRANSFER_to_check
+        FOREIGN KEY (toCheckId) REFERENCES dbo.GUEST_CHECK (checkId),
+    CONSTRAINT FK_ITEM_TRANSFER_from_course
+        FOREIGN KEY (fromCourseId) REFERENCES dbo.COURSE (courseId),
+    CONSTRAINT FK_ITEM_TRANSFER_to_course
+        FOREIGN KEY (toCourseId) REFERENCES dbo.COURSE (courseId),
+    CONSTRAINT FK_ITEM_TRANSFER_EMPLOYEE
+        FOREIGN KEY (employeeId) REFERENCES dbo.EMPLOYEE (employeeId),
+    -- A transfer must change something: the check, the course, or both.
+    CONSTRAINT CK_ITEM_TRANSFER_changes_something CHECK (
+        fromCheckId <> toCheckId OR fromCourseId <> toCourseId
+    )
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/05_payments/Payment.sql
+-- ==================================================================
+-- PAYMENT: one payment toward a check. Supertype of CARD_PAYMENT and
+-- CASH_PAYMENT.
+-- Hierarchy: disjoint (a payment is one type), partial (OTHER has no subtype).
+-- paymentType is the discriminator: R card, S cash, O other. It must match
+-- the subtype rows (checked by tests/06_payments_checks.sql).
+-- shiftId is the shift the payment was taken in, so a check carried into
+-- the next shift is reported where it was paid. amount excludes the tip.
+-- Level 5: points to GUEST_CHECK, SHIFT and EMPLOYEE.
+CREATE TABLE dbo.PAYMENT (
+    paymentId             INT IDENTITY(1,1) NOT NULL,
+    checkId               INT               NOT NULL,
+    shiftId               INT               NOT NULL,
+    processedByEmployeeId INT               NOT NULL,
+    amount                DECIMAL(8,2)      NOT NULL,
+    tipAmount             DECIMAL(8,2)      NOT NULL CONSTRAINT DF_PAYMENT_tipAmount DEFAULT (0),
+    paymentType           CHAR(1)           NOT NULL,
+    paidAt                DATETIME          NOT NULL,
+
+    CONSTRAINT PK_PAYMENT PRIMARY KEY (paymentId),
+    CONSTRAINT FK_PAYMENT_GUEST_CHECK
+        FOREIGN KEY (checkId) REFERENCES dbo.GUEST_CHECK (checkId),
+    CONSTRAINT FK_PAYMENT_SHIFT
+        FOREIGN KEY (shiftId) REFERENCES dbo.SHIFT (shiftId),
+    CONSTRAINT FK_PAYMENT_EMPLOYEE
+        FOREIGN KEY (processedByEmployeeId) REFERENCES dbo.EMPLOYEE (employeeId),
+    CONSTRAINT CK_PAYMENT_amount CHECK (amount > 0),
+    CONSTRAINT CK_PAYMENT_tipAmount CHECK (tipAmount >= 0),
+    CONSTRAINT CK_PAYMENT_paymentType CHECK (paymentType IN ('R', 'S', 'O'))
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/05_payments/CardPayment.sql
+-- ==================================================================
+-- CARD_PAYMENT: subtype of PAYMENT (paymentType R).
+-- Only the last four digits are stored; the full card number never is.
+-- Level 6: points to PAYMENT.
+CREATE TABLE dbo.CARD_PAYMENT (
+    paymentId    INT         NOT NULL,
+    cardLastFour CHAR(4)     NOT NULL,
+    authCode     VARCHAR(12) NOT NULL,
+
+    CONSTRAINT PK_CARD_PAYMENT PRIMARY KEY (paymentId),
+    CONSTRAINT FK_CARD_PAYMENT_PAYMENT
+        FOREIGN KEY (paymentId) REFERENCES dbo.PAYMENT (paymentId),
+    -- Exactly four digits (CHAR pads short values with spaces, which fail this).
+    CONSTRAINT CK_CARD_PAYMENT_cardLastFour CHECK (cardLastFour NOT LIKE '%[^0-9]%')
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/05_payments/CashPayment.sql
+-- ==================================================================
+-- CASH_PAYMENT: subtype of PAYMENT (paymentType S).
+-- amountTendered is what the guest handed over. Change given is derived
+-- (amountTendered - amount - tipAmount), not stored.
+-- Level 6: points to PAYMENT.
+CREATE TABLE dbo.CASH_PAYMENT (
+    paymentId      INT          NOT NULL,
+    amountTendered DECIMAL(8,2) NOT NULL,
+
+    CONSTRAINT PK_CASH_PAYMENT PRIMARY KEY (paymentId),
+    CONSTRAINT FK_CASH_PAYMENT_PAYMENT
+        FOREIGN KEY (paymentId) REFERENCES dbo.PAYMENT (paymentId),
+    CONSTRAINT CK_CASH_PAYMENT_amountTendered CHECK (amountTendered > 0)
+);
+
+GO
+
+-- ==================================================================
+-- Source: database/src/tables/06_shift_close/ShiftCarryover.sql
+-- ==================================================================
+-- SHIFT_CARRYOVER: an open check carried out of a shift when it closed.
+-- shiftId is the shift the check was carried out of. A check can be
+-- carried out of several shifts, but only once per shift, so the key is
+-- the two foreign keys together. The check itself stays open, unchanged.
+-- Empty in the seed: closing a shift in the demo writes these rows.
+-- Level 5: points to SHIFT, GUEST_CHECK and EMPLOYEE.
+CREATE TABLE dbo.SHIFT_CARRYOVER (
+    shiftId               INT      NOT NULL,
+    checkId               INT      NOT NULL,
+    confirmedByEmployeeId INT      NOT NULL,
+    carriedAt             DATETIME NOT NULL,
+
+    CONSTRAINT PK_SHIFT_CARRYOVER PRIMARY KEY (shiftId, checkId),
+    CONSTRAINT FK_SHIFT_CARRYOVER_SHIFT
+        FOREIGN KEY (shiftId) REFERENCES dbo.SHIFT (shiftId),
+    CONSTRAINT FK_SHIFT_CARRYOVER_GUEST_CHECK
+        FOREIGN KEY (checkId) REFERENCES dbo.GUEST_CHECK (checkId),
+    CONSTRAINT FK_SHIFT_CARRYOVER_EMPLOYEE
+        FOREIGN KEY (confirmedByEmployeeId) REFERENCES dbo.EMPLOYEE (employeeId)
+);
+
+GO
+
+-- ==================================================================
 -- Source: database/src/indexes/UX_MenuEntry_SingleRoot.sql
 -- ==================================================================
 -- The menu tree has exactly one root: at most one MENU_ENTRY with no parent.
